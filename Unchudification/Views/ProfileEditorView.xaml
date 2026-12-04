@@ -1,6 +1,7 @@
 ﻿<UserControl x:Class="Unchudification.Views.ProfileEditorView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:views="clr-namespace:Unchudification.Views"
              FontFamily="Segoe UI Variable Text, Segoe UI"
              FontSize="14">
     <UserControl.Resources>
@@ -87,13 +88,14 @@
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
                         <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <TextBlock Text="Captured screen"
                                Foreground="#F2F2F2" FontWeight="SemiBold"
                                Margin="4,2,4,6"/>
-                    <TextBlock Grid.Row="1"
+                    <TextBlock Grid.Row="1" Grid.RowSpan="3"
                                Text="Click Capture death screen while the game shows it. To edit by hand, drag over the image to mark an area."
                                Foreground="#ABABAB" TextWrapping="Wrap" TextAlignment="Center"
                                MaxWidth="420" Margin="16,0"
@@ -109,10 +111,7 @@
                             </Style>
                         </TextBlock.Style>
                     </TextBlock>
-                    <ScrollViewer Grid.Row="1"
-                                  HorizontalScrollBarVisibility="Auto"
-                                  VerticalScrollBarVisibility="Auto">
-                        <Viewbox Stretch="Uniform" MaxWidth="1000" MaxHeight="700">
+                    <Viewbox Grid.Row="1" Stretch="Uniform" VerticalAlignment="Top">
                             <Canvas x:Name="SelectionCanvas"
                                     Width="{Binding FrameWidth}"
                                     Height="{Binding FrameHeight}"
@@ -142,7 +141,19 @@
                                     </ItemsControl.ItemContainerStyle>
                                     <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                            <Border BorderThickness="2" Background="{DynamicResource AccentFillBrush}">
+                                            <Grid>
+                                            <Grid.Style>
+                                                <Style TargetType="{x:Type Grid}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsDimmed}" Value="True">
+                                                            <Setter Property="Opacity" Value="0.4"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Grid.Style>
+                                            <Image Source="{Binding Mask}" Stretch="Fill"
+                                                   RenderOptions.BitmapScalingMode="NearestNeighbor"/>
+                                            <Border BorderThickness="3" Background="{DynamicResource AccentFillBrush}">
                                                 <Border.Style>
                                                     <Style TargetType="{x:Type Border}">
                                                         <Setter Property="BorderBrush" Value="#F07167"/>
@@ -154,6 +165,7 @@
                                                     </Style>
                                                 </Border.Style>
                                             </Border>
+                                            </Grid>
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
@@ -162,8 +174,19 @@
                                         Background="{DynamicResource AccentFillBrush}" IsHitTestVisible="False"
                                         Panel.ZIndex="10"/>
                             </Canvas>
-                        </Viewbox>
-                    </ScrollViewer>
+                    </Viewbox>
+                    <TextBlock Grid.Row="2" Text="{Binding SelectedAreaSummary}" TextWrapping="Wrap"
+                               Foreground="#F2F2F2" Margin="4,8,4,2">
+                        <TextBlock.Style>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding SelectedAreaSummary}" Value="">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </Grid>
             </Border>
 
@@ -225,25 +248,14 @@
 
                     <Expander Header="Manual profile editing">
                         <StackPanel Margin="0,5,0,0">
-                            <DockPanel Margin="0,0,0,5" LastChildFill="False">
-                                <Button Content="Test current screen"
-                                        Command="{Binding TestProfileCommand}"
-                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                            <!-- Wraps onto a second line when the panel is narrow instead of squeezing. -->
+                            <WrapPanel Margin="0,0,0,3">
                                 <Button Content="Save edits"
                                         Command="{Binding SaveProfileCommand}"
-                                        Style="{StaticResource AccentButtonStyle}"
-                                        DockPanel.Dock="Right"/>
-                                <Button Content="Draw new area"
-                                        Command="{Binding PrepareNewRegionCommand}"
-                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
-                                <Button Content="Add area"
-                                        Command="{Binding AddRuleCommand}"
-                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
-                                <ComboBox ItemsSource="{Binding RuleKinds}"
-                                          SelectedItem="{Binding NewRuleKind}"
-                                          DockPanel.Dock="Right" Width="110" Margin="4,0,0,0"
-                                          ToolTip="What the new area looks for. Color is fastest; Image match compares a reference picture; Text reads words with Windows OCR."/>
-                            </DockPanel>
+                                        Style="{StaticResource AccentButtonStyle}" Margin="0,0,6,6"/>
+                                <Button Content="Test current screen"
+                                        Command="{Binding TestProfileCommand}" Margin="0,0,6,6"/>
+                            </WrapPanel>
                     <GroupBox Header="What should the app recognize?"
                               Foreground="#F2F2F2" Padding="8">
                         <StackPanel>
@@ -256,8 +268,9 @@
                                         DockPanel.Dock="Right"/>
                             </DockPanel>
                             <DataGrid ItemsSource="{Binding Events}"
+                                      views:WheelScrolling.ForwardAtEnd="True" ScrollViewer.CanContentScroll="False"
                                       SelectedItem="{Binding SelectedEvent}"
-                                      Height="82" IsReadOnly="True">
+                                      MinHeight="64" MaxHeight="220" IsReadOnly="True">
                                 <DataGrid.Columns>
                                     <DataGridTextColumn Header="Recognition" Width="*"
                                                         Binding="{Binding Name}"/>
@@ -271,22 +284,30 @@
 
                     <GroupBox Header="Screen areas" Foreground="#F2F2F2" Padding="8">
                         <StackPanel>
-                            <TextBlock Text="Select an area to adjust it, or draw a new area on the screen."
+                            <TextBlock Text="Select a check to highlight it on the screenshot. One area can have several checks; all of them have to match."
                                        Foreground="#ABABAB" TextWrapping="Wrap"
                                        Margin="0,0,0,5"/>
                             <DataGrid ItemsSource="{Binding Rules}"
+                                      views:WheelScrolling.ForwardAtEnd="True" ScrollViewer.CanContentScroll="False"
                                       SelectedItem="{Binding SelectedRule}"
-                                      Height="96" IsReadOnly="True">
+                                      MinHeight="80" MaxHeight="280" IsReadOnly="True">
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="Area" Width="*"
+                                    <DataGridTextColumn Header="Area" Width="0.7*"
                                                         Binding="{Binding RegionName}"/>
-                                    <DataGridTextColumn Header="Looks for" Width="90"
-                                                        Binding="{Binding KindName}"/>
+                                    <DataGridTextColumn Header="Looks for" Width="1.5*"
+                                                        Binding="{Binding Details}"/>
                                 </DataGrid.Columns>
                             </DataGrid>
-                            <Button Content="Delete selected area"
-                                    Command="{Binding RemoveRuleCommand}"
-                                    HorizontalAlignment="Right" Margin="0,5,0,0"/>
+                            <WrapPanel Margin="0,6,0,0">
+                                <ComboBox ItemsSource="{Binding RuleKinds}"
+                                          SelectedItem="{Binding NewRuleKind}"
+                                          Width="120" Margin="0,0,6,6"
+                                          AutomationProperties.Name="New area looks for"
+                                          ToolTip="What the new area looks for. Color is fastest; Image match compares a reference picture; Text reads words with Windows OCR."/>
+                                <Button Content="Add area" Command="{Binding AddRuleCommand}" Margin="0,0,6,6"/>
+                                <Button Content="Draw new area" Command="{Binding PrepareNewRegionCommand}" Margin="0,0,6,6"/>
+                                <Button Content="Delete selected" Command="{Binding RemoveRuleCommand}" Margin="0,0,6,6"/>
+                            </WrapPanel>
                         </StackPanel>
                     </GroupBox>
 
@@ -444,7 +465,8 @@
                             <GroupBox Header="Test details" Foreground="#F2F2F2"
                                       Padding="8">
                                 <StackPanel>
-                                    <DataGrid ItemsSource="{Binding RuleResults}" Height="100"
+                                    <DataGrid ItemsSource="{Binding RuleResults}"
+                                      views:WheelScrolling.ForwardAtEnd="True" ScrollViewer.CanContentScroll="False" MinHeight="64" MaxHeight="240"
                                               IsReadOnly="True">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Area" Width="90"
@@ -457,7 +479,8 @@
                                                                 Binding="{Binding Details}"/>
                                         </DataGrid.Columns>
                                     </DataGrid>
-                                    <DataGrid ItemsSource="{Binding EventResults}" Height="82"
+                                    <DataGrid ItemsSource="{Binding EventResults}"
+                                      views:WheelScrolling.ForwardAtEnd="True" ScrollViewer.CanContentScroll="False" MinHeight="64" MaxHeight="200"
                                               IsReadOnly="True" Margin="0,5,0,0">
                                         <DataGrid.Columns>
                                             <DataGridTextColumn Header="Recognition" Width="*"

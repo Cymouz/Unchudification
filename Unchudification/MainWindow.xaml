@@ -261,9 +261,26 @@
                                     <ColumnDefinition Width="*"/>
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
-                                <TextBox Text="{Binding NewGamePath, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="True"
-                                         ToolTip="{Binding NewGamePath}"/>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
+                                <TextBox Text="{Binding NewGamePath, UpdateSourceTrigger=PropertyChanged, Delay=250}"
+                                         AutomationProperties.Name="Program path"
+                                         ToolTip="Paste or type the path to the game's .exe, or use Browse. Running apps can copy it for you."/>
                                 <Button Grid.Column="1" Content="Browse" Click="BrowseForGame_Click" Margin="8,0,0,0"/>
+                                <TextBlock Grid.Row="1" Grid.ColumnSpan="2" Text="{Binding NewGamePathProblem}"
+                                           Foreground="#F2C66D" TextWrapping="Wrap" Margin="0,6,0,0">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding NewGamePathProblem}" Value="">
+                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
                             </Grid>
                             <Button Content="Add game" Command="{Binding AddGameCommand}"
                                     Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch"/>
@@ -640,18 +657,31 @@
                 <Grid Margin="0,0,0,20">
                     <StackPanel>
                         <TextBlock Text="Running apps" Style="{StaticResource PageTitleStyle}"/>
-                        <TextBlock Text="Find where a game's program file lives while it is running."
+                        <TextBlock Text="Find where a game's program file lives while it is running. Click a location to copy it."
                                    Style="{StaticResource CaptionStyle}" FontSize="14" Margin="0,4,0,0"/>
                     </StackPanel>
-                    <Button Content="Refresh" Command="{Binding RefreshProcessesCommand}"
-                            HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Bottom">
+                        <TextBlock x:Name="CopiedNotice" Text="Copied" Visibility="Hidden"
+                                   Foreground="{DynamicResource AccentTextBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                        <Button Content="Refresh" Command="{Binding RefreshProcessesCommand}"/>
+                    </StackPanel>
                 </Grid>
                 <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0,4" ClipToBounds="True">
                     <DataGrid ItemsSource="{Binding RunningProcesses}" IsReadOnly="True">
                         <DataGrid.Columns>
                             <DataGridTextColumn Header="Name" Width="220" Binding="{Binding Name}"/>
                             <DataGridTextColumn Header="ID" Width="80" Binding="{Binding ProcessId}"/>
-                            <DataGridTextColumn Header="Location" Width="*" Binding="{Binding ExecutablePath}"/>
+                            <DataGridTemplateColumn Header="Location" Width="*" SortMemberPath="ExecutablePath">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <!-- Click to copy the full path. -->
+                                        <TextBlock Text="{Binding ExecutablePath}" Cursor="Hand"
+                                                   TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                                   ToolTip="Click to copy"
+                                                   MouseLeftButtonUp="CopyLocation_Click"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
                 </Border>

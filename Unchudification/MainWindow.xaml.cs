@@ -62,7 +62,8 @@ public partial class MainWindow : Window
                 profileStore,
                 windowLocator,
                 screenCapture,
-                recognitionCoordinator);
+                recognitionCoordinator,
+                new ProfileSampleStore());
             CreateTrayIcon(viewModel);
             if (viewModel.Updates is { } updates)
             {
@@ -273,6 +274,50 @@ public partial class MainWindow : Window
         {
             viewModel.NewGamePath = dialog.FileName;
         }
+    }
+
+    private System.Windows.Threading.DispatcherTimer? _copiedNoticeTimer;
+
+    /// <summary>Running apps: clicking a location copies the full path.</summary>
+    private void CopyLocation_Click(object sender, System.Windows.Input.MouseButtonEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: Models.RunningProcessInfo { ExecutablePath: { Length: > 0 } path } })
+        {
+            return;
+        }
+
+        // The clipboard can be briefly locked by another app; try a few times before giving up.
+        var copied = false;
+        for (var attempt = 0; attempt < 3 && !copied; attempt++)
+        {
+            try
+            {
+                Clipboard.SetText(path);
+                copied = true;
+            }
+            catch (System.Runtime.InteropServices.COMException)
+            {
+                System.Threading.Thread.Sleep(50);
+            }
+        }
+
+        CopiedNotice.Text = copied ? "Copied " + System.IO.Path.GetFileName(path) : "Couldn't copy; try again";
+        CopiedNotice.Visibility = Visibility.Visible;
+        _copiedNoticeTimer ??= CreateCopiedNoticeTimer();
+        _copiedNoticeTimer.Stop();
+        _copiedNoticeTimer.Start();
+        e.Handled = true;
+    }
+
+    private System.Windows.Threading.DispatcherTimer CreateCopiedNoticeTimer()
+    {
+        var timer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromSeconds(2.5) };
+        timer.Tick += (_, _) =>
+        {
+            timer.Stop();
+            CopiedNotice.Visibility = Visibility.Hidden;
+        };
+        return timer;
     }
 
     private void Navigation_SelectionChanged(object sender, SelectionChangedEventArgs e)

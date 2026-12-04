@@ -28,7 +28,7 @@ update check, which asks GitHub once a day whether there is a newer release.
 - Webcam frames stay in memory and are discarded after the challenge. Nothing is recorded or uploaded.
 - The app does not read or modify game memory and does not interact with anti-cheat software; it
   only takes screenshots of the game window.
-- Settings, profiles and an error log live in `%LOCALAPPDATA%\Unchudification`.
+- Settings, profiles, the death screen each profile was made from (shown on the Detection page), and an error log live in `%LOCALAPPDATA%\Unchudification`.
 
 ## Requirements
 

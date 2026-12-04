@@ -441,9 +441,37 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         set
         {
             SetProperty(ref _newGamePath, value);
+            RaisePropertyChanged(nameof(NewGamePathProblem));
             AddGameCommand.RaiseCanExecuteChanged();
         }
     }
+
+    /// <summary>Why the typed or pasted program path can't be used yet; empty when it's fine.</summary>
+    public string NewGamePathProblem
+    {
+        get
+        {
+            if (string.IsNullOrWhiteSpace(NewGamePath))
+            {
+                return string.Empty;
+            }
+
+            var path = NormalizeProgramPath(NewGamePath);
+            if (!path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !Path.IsPathFullyQualified(path))
+            {
+                return "Enter the full path to the game's .exe file, or use Browse.";
+            }
+
+            return File.Exists(path) ? string.Empty : "No program found at that path.";
+        }
+    }
+
+    /// <summary>
+    /// Tidies a typed or pasted path: surrounding spaces and quotes (Explorer's "Copy as path"
+    /// adds them) are removed and variables like %ProgramFiles% are expanded.
+    /// </summary>
+    public static string NormalizeProgramPath(string? path) =>
+        Environment.ExpandEnvironmentVariables((path ?? string.Empty).Trim().Trim('"', '\'').Trim());
 
     public GameProfile? SelectedProfile
     {
@@ -522,16 +550,18 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     private bool CanAddGame()
     {
         return !string.IsNullOrWhiteSpace(NewGameName)
-            && !string.IsNullOrWhiteSpace(NewGamePath);
+            && !string.IsNullOrWhiteSpace(NewGamePath)
+            && NewGamePathProblem.Length == 0;
     }
 
     private void AddGame()
     {
+        var path = Path.GetFullPath(NormalizeProgramPath(NewGamePath));
         Profiles.Add(new GameProfile
         {
             Name = NewGameName.Trim(),
-            ExecutableName = Path.GetFileName(NewGamePath),
-            ExecutablePath = NewGamePath.Trim(),
+            ExecutableName = Path.GetFileName(path),
+            ExecutablePath = path,
             PushUpTarget = 10,
             IsEnabled = true
         });

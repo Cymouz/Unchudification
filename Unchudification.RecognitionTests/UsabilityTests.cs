@@ -21,6 +21,158 @@ static class UsabilityTests
         RunOnSta(TrayIconCreatesAndRemoves);
         RunOnSta(AccentFollowsWindows);
         RunOnSta(() => RenderMainWindowTabs(Environment.GetEnvironmentVariable("UNCHUD_MAIN_PNG")));
+        RunOnSta(() => DetectionPageShowsWhatEachCheckLooksAt(Environment.GetEnvironmentVariable("UNCHUD_MAIN_PNG")));
+    }
+
+    /// <summary>
+    /// The Detection page keeps the death screen a profile was made from and, when a check is
+    /// selected, highlights its area (and for a color check, the pixels it counts). Rendered at
+    /// the default and a large window size; the page must use the extra room.
+    /// </summary>
+    private static void DetectionPageShowsWhatEachCheckLooksAt(string? folder)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "unchud-detection-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            // A dark game screen with white "Killed by" text in the top right, like Hunt's.
+            const int width = 1280, height = 720;
+            var visual = new DrawingVisual();
+            using (var context = visual.RenderOpen())
+            {
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(38, 34, 30)), null, new Rect(0, 0, width, height));
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(70, 52, 40)), null, new Rect(0, 420, width, 300));
+                var text = new FormattedText("Killed by", System.Globalization.CultureInfo.InvariantCulture,
+                    FlowDirection.LeftToRight, new Typeface("Segoe UI Semibold"), 30, Brushes.White, 1.0);
+                context.DrawText(text, new Point(1045, 135));
+            }
+
+            var rendered = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+            rendered.Render(visual);
+            var pixels = new byte[width * height * 4];
+            rendered.CopyPixels(pixels, width * 4, 0);
+            var frame = new CapturedFrame(width, height, pixels);
+
+            var region = new NormalizedRegion { X = 0.804, Y = 0.176, Width = 0.116, Height = 0.07 };
+            var game = new GameProfile
+            {
+                Name = "Hunt", ExecutableName = "HuntGame.exe", ExecutablePath = @"D:\Games\Hunt\HuntGame.exe", PushUpTarget = 10,
+                Recognition = new RecognitionProfile
+                {
+                    DisplayModes = { new RecognitionDisplayMode { Regions = { ["text-1"] = region } } },
+                    Events =
+                    {
+                        new RecognitionEventProfile
+                        {
+                            Id = "killed-by", Name = "\"Killed by\" screen", RequireAllRules = true,
+                            Rules =
+                            {
+                                new RecognitionRuleProfile { Strategy = ColorRegionRecognitionStrategy.Id, RegionId = "text-1", ValueMinimum = 0.4, MinimumCoverage = 0.021 },
+                                new RecognitionRuleProfile { Strategy = OcrTextRecognitionStrategy.Id, RegionId = "text-1", MinimumSimilarity = 0.75, Phrases = ["Killed by"] }
+                            }
+                        }
+                    }
+                }
+            };
+
+            var samples = new ProfileSampleStore(Path.Combine(temp, "Samples"));
+            Check(samples.Save(game, frame), "The death screen sample should be saved.");
+            var loaded = samples.TryLoad(game);
+            Check(loaded is not null && loaded.Width == width && loaded.BgraPixels.Span.SequenceEqual(frame.BgraPixels.Span),
+                "The saved sample should come back pixel for pixel.");
+
+            var store = new ListStore(game);
+            using var viewModel = CreateViewModel(store, Path.Combine(temp, "settings.json"), null);
+            var capture = new BlankCapture();
+            var coordinator = new GameRecognitionCoordinator(capture, RecognitionStrategies.CreateDefault()) { ShortCircuitRules = false };
+            var editor = new ProfileEditorViewModel(viewModel.Profiles, store, new NoWindow(), capture, coordinator, samples);
+            editor.SelectedProfile = viewModel.Profiles[0];
+            Check(editor.IsFrameCaptured && editor.FrameWidth == width && editor.Status.Contains("made from"),
+                "Opening a game with a profile should show the death screen it was made from.");
+
+            editor.SelectedRule = editor.Rules.First(rule => rule.Model.Strategy == OcrTextRecognitionStrategy.Id);
+            Check(editor.SelectedAreaSummary.Contains("Killed by") && editor.RegionOverlays.Single().IsSelected &&
+                  editor.RegionOverlays.Single().Mask is null,
+                $"Selecting the text check should highlight its area and say what it reads ({editor.SelectedAreaSummary}).");
+            Check(editor.Rules.Select(rule => rule.Details).SequenceEqual(new[] { "Bright pixels (40%+ brightness)", "Text \"Killed by\"" }),
+                "The area list should say what each check looks for: " + string.Join(" | ", editor.Rules.Select(rule => rule.Details)));
+            var textSummary = editor.SelectedAreaSummary;
+
+            editor.SelectedRule = editor.Rules.First(rule => rule.Model.Strategy == ColorRegionRecognitionStrategy.Id);
+            Check(editor.RegionOverlays.Single().Mask is BitmapSource { PixelWidth: > 0 } &&
+                  editor.SelectedAreaSummary.Contains("Highlighted pixels match"),
+                $"Selecting the color check should paint the pixels it counts ({editor.SelectedAreaSummary}).");
+
+            foreach (var (windowWidth, windowHeight, name) in new[] { (1100, 700, "default"), (1700, 1050, "large") })
+            {
+                foreach (var (strategy, label) in new[] { (ColorRegionRecognitionStrategy.Id, "color"), (OcrTextRecognitionStrategy.Id, "text") })
+                {
+                    editor.SelectedRule = editor.Rules.First(rule => rule.Model.Strategy == strategy);
+                    var window = new MainWindow(viewModel, null, editor);
+                    var content = (FrameworkElement)window.Content;
+                    window.Content = null;
+                    var host = new Border
+                    {
+                        Background = window.Background, Child = content, Width = windowWidth, Height = windowHeight,
+                        Resources = window.Resources, DataContext = window.DataContext
+                    };
+                    TextElement.SetForeground(host, window.Foreground);
+                    TextElement.SetFontFamily(host, window.FontFamily);
+                    TextElement.SetFontSize(host, window.FontSize);
+                    var tabs = (Descendants(host).OfType<TabControl>().FirstOrDefault() ?? FindTabControl(content))!;
+                    tabs.SelectedItem = tabs.Items.OfType<TabItem>().First(tab => Equals(tab.Header, "Detection"));
+                    Layout(host);
+                    foreach (var expander in Descendants(host).OfType<Expander>().Where(e => Equals(e.Header, "Manual profile editing")))
+                    {
+                        expander.IsExpanded = true;
+                    }
+
+                    Layout(host);
+                    if (!string.IsNullOrWhiteSpace(folder))
+                    {
+                        Directory.CreateDirectory(folder);
+                        var bitmap = new RenderTargetBitmap(windowWidth, windowHeight, 96, 96, PixelFormats.Pbgra32);
+                        bitmap.Render(host);
+                        var encoder = new PngBitmapEncoder();
+                        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+                        using var stream = File.Create(Path.Combine(folder, $"detection-{name}-{label}.png"));
+                        encoder.Save(stream);
+                    }
+
+                    var image = Descendants(host).OfType<Viewbox>().First();
+                    Check(image.ActualWidth > (name == "large" ? 800 : 440),
+                        $"The screenshot should use the room it has ({name}: {image.ActualWidth:F0} px wide).");
+                    var summary = Descendants(host).OfType<TextBlock>().FirstOrDefault(t => t.Text == editor.SelectedAreaSummary);
+                    Check(summary is not null && IsShown(summary), "The selected check's description should show under the screenshot.");
+                    var buttons = Descendants(host).OfType<Button>().Where(b => b.Content is "Add area" or "Draw new area" or "Delete selected").ToArray();
+                    Check(buttons.Length == 3 && buttons.All(b => b.ActualWidth + b.Margin.Left + b.Margin.Right >= b.DesiredSize.Width - 1),
+                        "The area buttons should keep their full width instead of being squeezed: " +
+                        string.Join(", ", buttons.Select(b => $"{b.Content} {b.ActualWidth:F0}/{b.DesiredSize.Width:F0} shown {IsShown(b)}")));
+
+                    host.Child = null;
+                }
+            }
+
+            Check(textSummary.Contains("reads the text"), "The text check should be described in plain words.");
+        }
+        finally
+        {
+            if (Directory.Exists(temp))
+            {
+                Directory.Delete(temp, recursive: true);
+            }
+        }
+    }
+
+    private static void Layout(FrameworkElement host)
+    {
+        for (var pass = 0; pass < 3; pass++)
+        {
+            host.Measure(new Size(host.Width, host.Height));
+            host.Arrange(new Rect(0, 0, host.Width, host.Height));
+            host.UpdateLayout();
+            System.Windows.Threading.Dispatcher.CurrentDispatcher.Invoke(
+                () => { }, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        }
     }
 
     private static void AccentFollowsWindows()
@@ -91,6 +243,27 @@ static class UsabilityTests
             using (var viewModel = CreateViewModel(new ListStore(), settingsPath, registration))
             {
                 Check(viewModel.ShowGettingStarted, "With no games, the getting-started steps should show.");
+
+                // The program path can be typed or pasted, also with the quotes "Copy as path" adds.
+                var exe = Path.Combine(folder, "Fake Game", "FakeGame.exe");
+                Directory.CreateDirectory(Path.GetDirectoryName(exe)!);
+                File.WriteAllText(exe, "not a real program");
+                viewModel.NewGameName = "Fake Game";
+                viewModel.NewGamePath = Path.Combine(folder, "Fake Game", "Missing.exe");
+                Check(viewModel.NewGamePathProblem.Contains("No program") && !viewModel.AddGameCommand.CanExecute(null),
+                    "A path to a file that doesn't exist should be explained, not added.");
+                viewModel.NewGamePath = Path.Combine(folder, "notes.txt");
+                Check(viewModel.NewGamePathProblem.Contains(".exe") && !viewModel.AddGameCommand.CanExecute(null),
+                    "A path that isn't an .exe should be explained.");
+                viewModel.NewGamePath = $"  \"{exe}\" ";
+                Check(viewModel.NewGamePathProblem.Length == 0 && viewModel.AddGameCommand.CanExecute(null),
+                    $"A pasted path in quotes should be accepted ({viewModel.NewGamePathProblem}).");
+                viewModel.AddGameCommand.Execute(null);
+                Check(viewModel.Profiles.Count == 1 && viewModel.Profiles[0].ExecutablePath == exe &&
+                      viewModel.Profiles[0].ExecutableName == "FakeGame.exe",
+                    "The pasted path should be stored without quotes or spaces.");
+                viewModel.Profiles.Clear();
+                viewModel.SaveProfiles();
                 Check(viewModel.CloseToTray, "Closing to the tray should be on by default so monitoring keeps running.");
                 Check(viewModel.CanStartWithWindows && !viewModel.StartWithWindows, "Start with Windows should be offered and off by default.");
 

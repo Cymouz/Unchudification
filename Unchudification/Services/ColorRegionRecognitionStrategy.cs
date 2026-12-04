@@ -62,6 +62,13 @@ public sealed class ColorRegionRecognitionStrategy : IGameRecognitionStrategy
             $"{matched}/{sampled} samples ({coverage:P1}), threshold {rule.MinimumCoverage:P0}.");
     }
 
+    /// <summary>Whether one pixel counts for this rule (used to show the matching pixels).</summary>
+    internal static bool PixelMatches(byte red, byte green, byte blue, RecognitionRuleProfile rule)
+    {
+        ToHsv(red, green, blue, out var hue, out var saturation, out var value);
+        return Matches(hue, saturation, value, rule);
+    }
+
     private static bool Matches(
         double hue,
         double saturation,

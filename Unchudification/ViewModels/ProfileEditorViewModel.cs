@@ -23,6 +23,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     private readonly IGameWindowLocator _windowLocator;
     private readonly IScreenCaptureService _screenCapture;
     private readonly GameRecognitionCoordinator _recognitionCoordinator;
+    private readonly ProfileSampleStore? _sampleStore;
     private readonly RecognitionProfileGenerator _profileGenerator = new();
     private readonly OcrTextRecognitionStrategy _ocrReader = new();
     private GameProfile? _selectedProfile;
@@ -71,9 +72,11 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         IGameProfileStore profileStore,
         IGameWindowLocator windowLocator,
         IScreenCaptureService screenCapture,
-        GameRecognitionCoordinator recognitionCoordinator)
+        GameRecognitionCoordinator recognitionCoordinator,
+        ProfileSampleStore? sampleStore = null)
     {
         Profiles = profiles;
+        _sampleStore = sampleStore;
         _profileStore = profileStore;
         _windowLocator = windowLocator;
         _screenCapture = screenCapture;
@@ -192,6 +195,15 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             RaisePropertyChanged(nameof(IsTestCurrent));
             RaisePropertyChanged(nameof(HasRecognitionProfile));
 
+            // Show the death screen the profile was made from, so each area can be seen in place.
+            var savedSample = value?.Recognition is not null ? _sampleStore?.TryLoad(value) : null;
+            if (savedSample is not null)
+            {
+                _capturedProfile = value;
+                _capturedProcessId = 0;
+                SetImage(savedSample);
+            }
+
             if (value is not null)
             {
                 LoadProfileSettings(value.Recognition);
@@ -216,7 +228,9 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 ? "No configured games."
                 : value.Recognition is null
                     ? "Capture a death screen and a normal gameplay screen, in either order."
-                    : "This game already has a profile. Edit it below; automatic setup will not replace it.";
+                    : savedSample is not null
+                        ? "Showing the death screen this profile was made from. Select an area to see what it checks."
+                        : "This game already has a profile. Edit it below; automatic setup will not replace it.";
 
             RefreshCommands();
         }
@@ -569,6 +583,8 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             }
 
             SelectedRule.Model.Phrases = ParsePhrases(value);
+            SelectedRule.RefreshDetails();
+            RaisePropertyChanged(nameof(SelectedAreaSummary));
             MarkChanged(SelectedRule.Model.Phrases.Count == 0
                 ? "Add at least one phrase for this text area."
                 : "Phrases changed. Test results are stale.");
@@ -710,6 +726,12 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             _capturedProfile = SelectedProfile;
             SetImage(_capturedFrame);
             _eventSampleFrame = _capturedFrame;
+            if (SelectedProfile!.Recognition is not null && _sampleStore is { } samples &&
+                !samples.Has(SelectedProfile) && !_capturedFrame.IsBlank())
+            {
+                // Profiles made before screenshots were kept get this one to show their areas on.
+                samples.Save(SelectedProfile, _capturedFrame);
+            }
             var method = _screenCapture is FallbackCaptureService fallback ? $" with {fallback.LastMethod}" : string.Empty;
             Timing = $"Captured {FrameWidth} × {FrameHeight}{method} in {timer.Elapsed.TotalMilliseconds:F1} ms.";
             Status = _capturedFrame.IsBlank()
@@ -871,6 +893,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 RecognitionProfileValidator.Validate(generated);
                 _profileStore.Save(Profiles);
                 profileSaved = true;
+                _sampleStore?.Save(SelectedProfile, eventFrame);
             }
             finally
             {
@@ -1032,6 +1055,12 @@ public sealed class ProfileEditorViewModel : ViewModelBase
 
             RecognitionProfileValidator.Validate(SelectedProfile.Recognition);
             _profileStore.Save(Profiles);
+            if (_eventSampleFrame is { } sample && ReferenceEquals(_capturedProfile, SelectedProfile))
+            {
+                // A newly captured death screen becomes the one shown for this profile.
+                _sampleStore?.Save(SelectedProfile, sample);
+            }
+
             HasUnsavedChanges = false;
             RaisePropertyChanged(nameof(HasRecognitionProfile));
             Status = "Recognition profile saved.";
@@ -1064,6 +1093,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             return;
         }
 
+        _sampleStore?.Delete(SelectedProfile);
         Events.Clear();
         Rules.Clear();
         DisplayModes.Clear();
@@ -1410,6 +1440,8 @@ public sealed class ProfileEditorViewModel : ViewModelBase
 
         update(SelectedRule.Model);
         MarkChanged("Area settings changed. Test results are stale.");
+        SelectedRule.RefreshDetails();
+        RefreshRegionOverlays();
     }
 
     private void LoadModeSettings(RecognitionDisplayMode? mode)
@@ -1602,6 +1634,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     private void RefreshRegionOverlays(IReadOnlyList<RecognitionRuleResult>? results = null)
     {
         RegionOverlays.Clear();
+        RaisePropertyChanged(nameof(SelectedAreaSummary));
         if (_capturedFrame is null || SelectedDisplayMode is null)
         {
             return;
@@ -1619,17 +1652,15 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                                  SelectedRule.Model.RegionId,
                                  region.Key,
                                  StringComparison.OrdinalIgnoreCase);
-            var overlay = new RecognitionRegionEditorItem(region.Key, pixelRegion, isSelected);
-            if (resultByRegion is not null &&
-                resultByRegion.TryGetValue(region.Key, out var result))
-            {
-                overlay = new RecognitionRegionEditorItem(
-                    region.Key,
-                    pixelRegion,
-                    isSelected || result.IsPositive);
-            }
-
-            RegionOverlays.Add(overlay);
+            var isPositive = resultByRegion is not null &&
+                             resultByRegion.TryGetValue(region.Key, out var result) &&
+                             result.IsPositive;
+            // A selected color check also shows which pixels it counts.
+            var mask = isSelected && SelectedRule!.Model.Strategy == ColorRegionRecognitionStrategy.Id
+                ? CreateColorMask(_capturedFrame, pixelRegion, SelectedRule.Model, out _)
+                : null;
+            RegionOverlays.Add(new RecognitionRegionEditorItem(
+                region.Key, pixelRegion, isSelected || isPositive, mask, dimmed: SelectedRule is not null && !isSelected));
         }
 
         if (_pendingRegion is not null)
@@ -1639,6 +1670,80 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 _pendingRegion.ToPixelRegion(_capturedFrame.Width, _capturedFrame.Height),
                 isSelected: true));
         }
+    }
+
+    /// <summary>Plain-language description of the selected area, shown under the screenshot.</summary>
+    public string SelectedAreaSummary
+    {
+        get
+        {
+            if (SelectedRule is not { } rule)
+            {
+                return string.Empty;
+            }
+
+            var area = rule.Model.RegionId;
+            switch (rule.Model.Strategy)
+            {
+                case OcrTextRecognitionStrategy.Id:
+                    var phrases = rule.Model.Phrases is { Count: > 0 } list
+                        ? string.Join(" or ", list.Select(phrase => $"\"{phrase}\""))
+                        : "(no phrases yet)";
+                    return $"{area}: reads the text in the highlighted box and looks for {phrases}.";
+                case TemplateMatchRecognitionStrategy.Id:
+                    return $"{area}: compares the highlighted box with the picture saved from the death screen " +
+                           $"({rule.Model.MinimumSimilarity:P0} alike needed).";
+                case ColorRegionRecognitionStrategy.Id:
+                    var here = string.Empty;
+                    if (_capturedFrame is not null && SelectedDisplayMode is not null &&
+                        SelectedDisplayMode.Regions.TryGetValue(area, out var region))
+                    {
+                        CreateColorMask(_capturedFrame, region.ToPixelRegion(_capturedFrame.Width, _capturedFrame.Height), rule.Model, out var coverage);
+                        here = $" Highlighted pixels match: {coverage:P0} of the box here.";
+                    }
+
+                    return $"{area}: {RecognitionRuleEditorItem.Describe(rule.Model)}, at least {rule.Model.MinimumCoverage:P0} of the box.{here}";
+                default:
+                    return area;
+            }
+        }
+    }
+
+    /// <summary>Paints the pixels a color check counts, at the region's own resolution.</summary>
+    private static BitmapSource? CreateColorMask(CapturedFrame frame, PixelRegion bounds, RecognitionRuleProfile rule, out double coverage)
+    {
+        coverage = 0;
+        if (bounds.Width <= 0 || bounds.Height <= 0)
+        {
+            return null;
+        }
+
+        var source = frame.BgraPixels.Span;
+        var mask = new byte[bounds.Width * bounds.Height * 4];
+        var matched = 0;
+        for (var y = 0; y < bounds.Height; y++)
+        {
+            var row = ((bounds.Y + y) * frame.Width) + bounds.X;
+            for (var x = 0; x < bounds.Width; x++)
+            {
+                var offset = (row + x) * 4;
+                if (ColorRegionRecognitionStrategy.PixelMatches(source[offset + 2], source[offset + 1], source[offset], rule))
+                {
+                    var target = ((y * bounds.Width) + x) * 4;
+                    // Bright cyan stands out on most game screens (premultiplied BGRA).
+                    mask[target] = 230;
+                    mask[target + 1] = 200;
+                    mask[target + 2] = 0;
+                    mask[target + 3] = 230;
+                    matched++;
+                }
+            }
+        }
+
+        coverage = (double)matched / (bounds.Width * bounds.Height);
+        var bitmap = BitmapSource.Create(bounds.Width, bounds.Height, 96, 96, PixelFormats.Pbgra32, null, mask, bounds.Width * 4);
+        bitmap.Freeze();
+        return bitmap;
     }
 
     private void SetImage(CapturedFrame frame)
