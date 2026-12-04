@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <!-- The Windows 10 SDK target enables Windows.Media.Capture for on-demand webcam access. -->
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <!-- Windows-only app: avoid shipping ONNX Runtime binaries for other platforms. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <Version>0.1.0</Version>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\Icons\app.ico</ApplicationIcon>
+    <Product>Unchudification</Product>
+    <Nullable>enable</Nullable>
+    <!-- Direct3D interop for Windows Graphics Capture uses COM vtable calls. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- Lets the test project build the main window with fake services. -->
+    <InternalsVisibleTo Include="Unchudification.RecognitionTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- CPU inference for pose estimation; loaded only while a challenge is active. -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.31.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Assets\PoseModels\*.onnx" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\PoseModels\*.md" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Sounds\*.wav" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Assets\Sounds\*.md" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Embedded for the window title bar, and copied for the tray icon (loaded by path). -->
+    <Resource Include="Assets\Icons\app.ico" />
+    <None Include="Assets\Icons\app.ico" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

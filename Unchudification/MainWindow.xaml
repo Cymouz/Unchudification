@@ -1,0 +1,607 @@
+﻿<Window x:Class="Unchudification.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:views="clr-namespace:Unchudification.Views"
+        Title="Unchudification"
+        Icon="Assets/Icons/app.ico"
+        Height="700"
+        Width="1100"
+        MinHeight="560"
+        MinWidth="860"
+        WindowStartupLocation="CenterScreen"
+        Background="#1C1C1C"
+        Foreground="#F2F2F2"
+        FontFamily="Segoe UI Variable Text, Segoe UI"
+        FontSize="14">
+    <Window.Resources>
+        <ResourceDictionary>
+        <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary Source="/Unchudification;component/Themes/Theme.xaml"/>
+            <ResourceDictionary Source="/Unchudification;component/Themes/Logo.xaml"/>
+        </ResourceDictionary.MergedDictionaries>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- Left navigation, like Windows 11 Settings. Each page's icon glyph is in its Tag. -->
+        <Style TargetType="{x:Type TabControl}">
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabControl}">
+                        <Grid KeyboardNavigation.TabNavigation="Local">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="232"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <DockPanel Grid.Column="0" Margin="12,16,8,16">
+                                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,0,0,20">
+                                    <!-- Logo in the text colour, no background. The stroke thickens
+                                         the drawing's thin lines so they read at this size. -->
+                                    <Path Data="{StaticResource LogoGeometry}" Width="40" Height="40" Stretch="Uniform"
+                                          Fill="{StaticResource TextBrush}" Stroke="{StaticResource TextBrush}"
+                                          StrokeThickness="0.9" StrokeLineJoin="Round"/>
+                                    <TextBlock Text="Unchudification" FontSize="15" FontWeight="SemiBold"
+                                               VerticalAlignment="Center" Margin="10,0,0,0"/>
+                                </StackPanel>
+                                <!-- Global status, visible on every page. -->
+                                <StackPanel DockPanel.Dock="Bottom" Margin="10,12,4,0">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Ellipse x:Name="StatusDot" Width="8" Height="8" Margin="0,0,8,0"
+                                                 VerticalAlignment="Center" Fill="{StaticResource SubtleBrush}"/>
+                                        <TextBlock Text="{Binding GameMonitoringStatus}" FontSize="12"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   TextTrimming="CharacterEllipsis" MaxWidth="180"
+                                                   ToolTip="{Binding GameMonitoringStatus}"/>
+                                    </StackPanel>
+                                    <TextBlock Text="{Binding LastAction}" Style="{StaticResource CaptionStyle}"
+                                               Foreground="{StaticResource SubtleBrush}" Margin="16,4,0,0"
+                                               TextTrimming="CharacterEllipsis" MaxHeight="34"
+                                               ToolTip="{Binding LastAction}"/>
+                                </StackPanel>
+                                <StackPanel IsItemsHost="True"/>
+                            </DockPanel>
+                            <Border Grid.Column="1" Background="#202020" CornerRadius="8,0,0,0"
+                                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1,1,0,0">
+                                <ContentPresenter x:Name="PART_SelectedContentHost" ContentSource="SelectedContent"
+                                                  KeyboardNavigation.DirectionalNavigation="Contained"/>
+                            </Border>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding IsMonitoringGame}" Value="True">
+                                <Setter TargetName="StatusDot" Property="Fill" Value="{StaticResource SuccessBrush}"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style TargetType="{x:Type TabItem}">
+            <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabItem}">
+                        <Border x:Name="Row" Background="Transparent" CornerRadius="4" Height="38" Margin="0,1">
+                            <Grid>
+                                <Border x:Name="Pill" Width="3" Height="16" CornerRadius="1.5"
+                                        HorizontalAlignment="Left" Background="{DynamicResource AccentBrush}"
+                                        Visibility="Collapsed"/>
+                                <StackPanel Orientation="Horizontal" Margin="14,0,0,0">
+                                    <TextBlock Text="{TemplateBinding Tag}" FontFamily="{StaticResource IconFont}"
+                                               FontSize="16" VerticalAlignment="Center" Width="16"/>
+                                    <ContentPresenter ContentSource="Header" VerticalAlignment="Center"
+                                                      Margin="14,0,0,0" RecognizesAccessKey="True"/>
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#2A2A2A"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Row" Property="Background" Value="#2D2D2D"/>
+                                <Setter TargetName="Pill" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- A small caption between navigation groups (not selectable). -->
+        <Style x:Key="NavCaptionStyle" TargetType="{x:Type TabItem}">
+            <Setter Property="IsEnabled" Value="False"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type TabItem}">
+                        <TextBlock Text="{TemplateBinding Header}" FontSize="12"
+                                   Foreground="{StaticResource SubtleBrush}" Margin="14,18,0,6"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <TabControl SelectionChanged="Navigation_SelectionChanged" Foreground="{StaticResource TextBrush}">
+        <TabItem Header="Games" Tag="&#xE7FC;">
+            <Grid Margin="36,28,36,28">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Margin="0,0,0,24">
+                    <TextBlock Text="Games" Style="{StaticResource PageTitleStyle}"/>
+                    <TextBlock Text="{Binding RecognitionStatus}" Style="{StaticResource CaptionStyle}"
+                               FontSize="14" Margin="0,4,0,0"/>
+                </StackPanel>
+                <Grid Grid.Row="1">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="24"/>
+                        <ColumnDefinition Width="300"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Grid.Column="0" Style="{StaticResource CardStyle}" Padding="28,24"
+                            VerticalAlignment="Top"
+                            Visibility="{Binding ShowGettingStarted, Converter={StaticResource BoolToVisibility}}">
+                        <StackPanel>
+                            <TextBlock Text="Getting started" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,16"/>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="36"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="24" Height="24" CornerRadius="12" Background="{DynamicResource AccentBrush}"
+                                        VerticalAlignment="Top" HorizontalAlignment="Left">
+                                    <TextBlock Text="1" FontWeight="SemiBold" Foreground="{DynamicResource OnAccentBrush}"
+                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Add a game" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource CaptionStyle}" FontSize="13" Margin="0,2,0,0"
+                                               Text="Browse to the game's .exe on the right. Not sure where it is? Start the game and check Running apps."/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="36"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="24" Height="24" CornerRadius="12" Background="{StaticResource RaisedSurfaceBrush}"
+                                        VerticalAlignment="Top" HorizontalAlignment="Left">
+                                    <TextBlock Text="2" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Show it what dying looks like" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource CaptionStyle}" FontSize="13" Margin="0,2,0,0"
+                                               Text="In Detection, capture the game's death screen and a normal gameplay screen, then create the profile."/>
+                                </StackPanel>
+                            </Grid>
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="36"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Width="24" Height="24" CornerRadius="12" Background="{StaticResource RaisedSurfaceBrush}"
+                                        VerticalAlignment="Top" HorizontalAlignment="Left">
+                                    <TextBlock Text="3" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                                <StackPanel Grid.Column="1">
+                                    <TextBlock Text="Play" FontWeight="SemiBold"/>
+                                    <TextBlock Style="{StaticResource CaptionStyle}" FontSize="13" Margin="0,2,0,0"
+                                               Text="It watches from the tray and starts push-ups when you die. You can try the challenge screen in Settings."/>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Grid Grid.Column="0">
+                        <Grid.Style>
+                            <Style TargetType="{x:Type Grid}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ShowGettingStarted}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Grid.Style>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <Grid Margin="0,0,0,8">
+                            <TextBlock Text="Your games" FontSize="16" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                            <Button Content="Remove" Command="{Binding RemoveGameCommand}" HorizontalAlignment="Right"/>
+                        </Grid>
+                        <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0,4" ClipToBounds="True">
+                            <DataGrid ItemsSource="{Binding Profiles}"
+                                      SelectedItem="{Binding SelectedProfile}"
+                                      IsReadOnly="False"
+                                      RowEditEnding="GameProfiles_RowEditEnding">
+                                <DataGrid.Columns>
+                                    <DataGridCheckBoxColumn Header="On" Width="56"
+                                                            Binding="{Binding IsEnabled, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}">
+                                        <!-- The column sets its own check box style; use the theme's. -->
+                                        <DataGridCheckBoxColumn.ElementStyle>
+                                            <Style TargetType="{x:Type CheckBox}" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                <Setter Property="HorizontalAlignment" Value="Left"/>
+                                                <Setter Property="IsHitTestVisible" Value="False"/>
+                                            </Style>
+                                        </DataGridCheckBoxColumn.ElementStyle>
+                                        <DataGridCheckBoxColumn.EditingElementStyle>
+                                            <Style TargetType="{x:Type CheckBox}" BasedOn="{StaticResource {x:Type CheckBox}}">
+                                                <Setter Property="HorizontalAlignment" Value="Left"/>
+                                            </Style>
+                                        </DataGridCheckBoxColumn.EditingElementStyle>
+                                    </DataGridCheckBoxColumn>
+                                    <DataGridTextColumn Header="Name" Width="1.2*" Binding="{Binding Name}"/>
+                                    <DataGridTextColumn Header="Push-ups" Width="90" Binding="{Binding PushUpTarget}"/>
+                                    <DataGridTextColumn Header="Program" Width="1*" Binding="{Binding ExecutableName}"
+                                                        IsReadOnly="True">
+                                        <DataGridTextColumn.ElementStyle>
+                                            <Style TargetType="{x:Type TextBlock}">
+                                                <Setter Property="Foreground" Value="{StaticResource MutedBrush}"/>
+                                            </Style>
+                                        </DataGridTextColumn.ElementStyle>
+                                    </DataGridTextColumn>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Border>
+                    </Grid>
+
+                    <Border Grid.Column="2" Style="{StaticResource CardStyle}" Padding="20" VerticalAlignment="Top">
+                        <StackPanel>
+                            <TextBlock Text="Add a game" FontSize="16" FontWeight="SemiBold" Margin="0,0,0,16"/>
+                            <TextBlock Text="Name" Style="{StaticResource CaptionStyle}" Margin="0,0,0,6"/>
+                            <TextBox Text="{Binding NewGameName, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,0,14"/>
+                            <TextBlock Text="Program" Style="{StaticResource CaptionStyle}" Margin="0,0,0,6"/>
+                            <Grid Margin="0,0,0,20">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBox Text="{Binding NewGamePath, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="True"
+                                         ToolTip="{Binding NewGamePath}"/>
+                                <Button Grid.Column="1" Content="Browse" Click="BrowseForGame_Click" Margin="8,0,0,0"/>
+                            </Grid>
+                            <Button Content="Add game" Command="{Binding AddGameCommand}"
+                                    Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Stretch"/>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+            </Grid>
+        </TabItem>
+
+        <TabItem x:Name="ProfileEditorTab" Header="Detection" Tag="&#xE890;">
+            <Grid Margin="22,28,22,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <TextBlock Text="Detection" Style="{StaticResource PageTitleStyle}" Margin="14,0,0,4"/>
+                <views:ProfileEditorView Grid.Row="1"/>
+            </Grid>
+        </TabItem>
+
+        <TabItem Header="Settings" Tag="&#xE713;">
+            <ScrollViewer VerticalScrollBarVisibility="Auto">
+                <StackPanel Margin="36,28,36,36" MaxWidth="820" HorizontalAlignment="Stretch">
+                    <TextBlock Text="Settings" Style="{StaticResource PageTitleStyle}" Margin="0,0,0,4"/>
+
+                    <TextBlock Text="Challenges" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Automatic challenges"/>
+                                <TextBlock Text="Start push-ups when a death screen is detected" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding AutomaticChallengesEnabled}"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Pause after a challenge"/>
+                                <TextBlock Text="So the same death screen doesn't count twice" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <TextBox Text="{Binding GracePeriodSeconds, UpdateSourceTrigger=LostFocus}" Width="64"
+                                         HorizontalContentAlignment="Right"/>
+                                <TextBlock Text="seconds" Foreground="{StaticResource MutedBrush}"
+                                           VerticalAlignment="Center" Margin="8,0,0,0"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Try the challenge screen"/>
+                                <TextBlock Text="Uses the selected game's push-up count. Esc always gets you out." Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <Button Grid.Column="1" Content="Start test" Command="{Binding TestChallengeCommand}"
+                                    VerticalAlignment="Center"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="Camera" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Count push-ups with the webcam"/>
+                                <TextBlock Text="Only on during a challenge. Video never leaves this PC." Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding UseCameraVerification}"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Calibration"/>
+                                <TextBlock Text="{Binding CalibrationStatus}" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Reset" Command="{Binding ResetCalibrationCommand}" Margin="0,0,8,0"/>
+                                <Button Content="Calibrate" Command="{Binding CalibrateCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="Sound" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Sound cues"/>
+                                <TextBlock Text="A beep for each counted push-up, so you don't have to look up" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding SoundsEnabled}"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="Volume" VerticalAlignment="Center"/>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Slider Width="180" Minimum="0" Maximum="100" TickFrequency="5"
+                                        IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                        IsEnabled="{Binding SoundsEnabled}"
+                                        Value="{Binding SoundVolumePercent, Delay=300}"/>
+                                <TextBlock Text="{Binding SoundVolumePercent, StringFormat={}{0}%}" Width="44"
+                                           TextAlignment="Right" VerticalAlignment="Center" Margin="0,0,12,0"
+                                           Foreground="{StaticResource MutedBrush}"/>
+                                <Button Content="Play" Command="{Binding TestSoundCommand}"/>
+                            </StackPanel>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="Windows" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}"
+                            Visibility="{Binding CanStartWithWindows, Converter={StaticResource BoolToVisibility}}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Start with Windows"/>
+                                <TextBlock Text="Opens quietly in the tray when you sign in" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding StartWithWindows}"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="Keep running when closed"/>
+                                <TextBlock Text="Closing the window hides it to the tray. Quit with Exit in the tray menu." Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding CloseToTray}"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="Your push-ups" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <StackPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding SessionStatistics}" TextWrapping="Wrap"/>
+                            <TextBlock Text="{Binding ChallengeStatus}" Style="{StaticResource CaptionStyle}"/>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </ScrollViewer>
+        </TabItem>
+
+        <TabItem Header="Tools" Style="{StaticResource NavCaptionStyle}"/>
+
+        <TabItem x:Name="DiagnosticsTab" Header="Test detection" Tag="&#xE9D9;">
+            <Grid Margin="36,28,36,28">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <StackPanel Grid.Row="0" Margin="0,0,0,20">
+                    <TextBlock Text="Test detection" Style="{StaticResource PageTitleStyle}"/>
+                    <TextBlock Text="Capture the running game once and see what each rule thinks of it."
+                               Style="{StaticResource CaptionStyle}" FontSize="14" Margin="0,4,0,16"/>
+                    <StackPanel Orientation="Horizontal">
+                        <ComboBox Width="260" ItemsSource="{Binding Profiles}"
+                                  SelectedItem="{Binding SelectedProfile}" DisplayMemberPath="Name"/>
+                        <Button Content="Capture and test" Command="{Binding CaptureAndTestCommand}"
+                                Margin="8,0,0,0" Style="{StaticResource AccentButtonStyle}"/>
+                    </StackPanel>
+                </StackPanel>
+                <StackPanel Grid.Row="1" Margin="0,0,0,12">
+                    <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{Binding Timing}" Style="{StaticResource CaptionStyle}" Margin="0,2,0,0"/>
+                </StackPanel>
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1*"/>
+                            <ColumnDefinition Width="12"/>
+                            <ColumnDefinition Width="1.2*"/>
+                        </Grid.ColumnDefinitions>
+
+                        <Border Grid.Column="0" Style="{StaticResource PanelContainerStyle}"
+                                Padding="8" ClipToBounds="True">
+                            <Grid>
+                                <TextBlock Text="No capture yet" Foreground="{StaticResource MutedBrush}"
+                                           HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding CapturedImage}" Value="{x:Null}">
+                                                    <Setter Property="Visibility" Value="Visible"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <ScrollViewer HorizontalScrollBarVisibility="Auto"
+                                              VerticalScrollBarVisibility="Auto">
+                                    <Viewbox Stretch="Uniform" MaxWidth="900" MaxHeight="650">
+                                        <Grid Width="{Binding FrameWidth}" Height="{Binding FrameHeight}">
+                                            <Image Source="{Binding CapturedImage}" Stretch="Fill"/>
+                                            <ItemsControl ItemsSource="{Binding Regions}"
+                                                          IsHitTestVisible="False">
+                                                <ItemsControl.ItemsPanel>
+                                                    <ItemsPanelTemplate>
+                                                        <Canvas/>
+                                                    </ItemsPanelTemplate>
+                                                </ItemsControl.ItemsPanel>
+                                                <ItemsControl.ItemContainerStyle>
+                                                    <Style TargetType="{x:Type ContentPresenter}">
+                                                        <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                                        <Setter Property="Canvas.Top" Value="{Binding Y}"/>
+                                                        <Setter Property="Width" Value="{Binding Width}"/>
+                                                        <Setter Property="Height" Value="{Binding Height}"/>
+                                                    </Style>
+                                                </ItemsControl.ItemContainerStyle>
+                                                <ItemsControl.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <Border BorderThickness="2"
+                                                                Background="{DynamicResource AccentFillBrush}"
+                                                                Opacity="0.88">
+                                                            <Border.Style>
+                                                                <Style TargetType="{x:Type Border}">
+                                                                    <Setter Property="BorderBrush" Value="#F07167"/>
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding IsPositive}" Value="True">
+                                                                            <Setter Property="BorderBrush" Value="#6CCB8B"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </Border.Style>
+                                                        </Border>
+                                                    </DataTemplate>
+                                                </ItemsControl.ItemTemplate>
+                                            </ItemsControl>
+                                        </Grid>
+                                    </Viewbox>
+                                </ScrollViewer>
+                            </Grid>
+                        </Border>
+
+                        <Grid Grid.Column="2">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="1.2*"/>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Text="Event results" FontSize="16"
+                                       FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0,4" ClipToBounds="True">
+                            <DataGrid ItemsSource="{Binding EventResults}"
+                                      IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Event" Width="1*" Binding="{Binding EventName}"/>
+                                    <DataGridTextColumn Header="State" Width="1.2*" MinWidth="80" Binding="{Binding Status}"/>
+                                    <DataGridTextColumn Header="Confidence" Width="85" Binding="{Binding Confidence}"/>
+                                    <DataGridTextColumn Header="Cooldown" Width="90" Binding="{Binding Cooldown}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            </Border>
+                            <TextBlock Grid.Row="2" Text="Rule results" FontSize="16"
+                                       FontWeight="SemiBold" Margin="0,12,0,6"/>
+                            <Border Grid.Row="3" Style="{StaticResource CardStyle}" Padding="0,4" ClipToBounds="True">
+                            <DataGrid ItemsSource="{Binding RuleResults}"
+                                      IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Event" Width="80" Binding="{Binding EventName}"/>
+                                    <DataGridTextColumn Header="Rule" Width="1*" Binding="{Binding Rule}"/>
+                                    <DataGridTextColumn Header="Result" Width="60" Binding="{Binding Result}"/>
+                                    <DataGridTextColumn Header="Score" Width="55" Binding="{Binding Confidence}"/>
+                                    <DataGridTextColumn Header="Details" Width="1.5*" Binding="{Binding Details}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            </Border>
+                        </Grid>
+                    </Grid>
+            </Grid>
+        </TabItem>
+
+        <TabItem x:Name="ProcessesTab" Header="Running apps" Tag="&#xE71D;">
+            <Grid Margin="36,28,36,28">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+                <Grid Margin="0,0,0,20">
+                    <StackPanel>
+                        <TextBlock Text="Running apps" Style="{StaticResource PageTitleStyle}"/>
+                        <TextBlock Text="Find where a game's program file lives while it is running."
+                                   Style="{StaticResource CaptionStyle}" FontSize="14" Margin="0,4,0,0"/>
+                    </StackPanel>
+                    <Button Content="Refresh" Command="{Binding RefreshProcessesCommand}"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"/>
+                </Grid>
+                <Border Grid.Row="1" Style="{StaticResource CardStyle}" Padding="0,4" ClipToBounds="True">
+                    <DataGrid ItemsSource="{Binding RunningProcesses}" IsReadOnly="True">
+                        <DataGrid.Columns>
+                            <DataGridTextColumn Header="Name" Width="220" Binding="{Binding Name}"/>
+                            <DataGridTextColumn Header="ID" Width="80" Binding="{Binding ProcessId}"/>
+                            <DataGridTextColumn Header="Location" Width="*" Binding="{Binding ExecutablePath}"/>
+                        </DataGrid.Columns>
+                    </DataGrid>
+                </Border>
+            </Grid>
+        </TabItem>
+    </TabControl>
+</Window>

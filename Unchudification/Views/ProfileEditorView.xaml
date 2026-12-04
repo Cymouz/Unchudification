@@ -1,0 +1,486 @@
+﻿<UserControl x:Class="Unchudification.Views.ProfileEditorView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             FontFamily="Segoe UI Variable Text, Segoe UI"
+             FontSize="14">
+    <UserControl.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/Unchudification;component/Themes/Theme.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+        </ResourceDictionary>
+    </UserControl.Resources>
+
+    <Grid Margin="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <WrapPanel Grid.Row="0" Margin="0,0,0,8" VerticalAlignment="Center">
+            <TextBlock Text="Game" Foreground="#ABABAB"
+                       VerticalAlignment="Center" Margin="0,0,8,0"/>
+            <ComboBox Width="220" ItemsSource="{Binding Profiles}"
+                      SelectedItem="{Binding SelectedProfile}"
+                      DisplayMemberPath="Name" Margin="0,0,8,0"/>
+            <Button Content="Capture death screen"
+                    Command="{Binding CaptureFrameCommand}" Margin="0,0,6,0"
+                    ToolTip="Capture the game while the death screen is showing."/>
+            <Button Content="Capture gameplay screen"
+                    Command="{Binding CaptureNormalScreenCommand}" Margin="0,0,6,0"
+                    ToolTip="Capture normal gameplay, so detection does not match ordinary scenes."/>
+            <Button Command="{Binding CreateRecognitionProfileCommand}" Margin="0,0,6,0"
+                    Style="{StaticResource AccentButtonStyle}">
+                <TextBlock>
+                    <TextBlock.Style>
+                        <Style TargetType="{x:Type TextBlock}">
+                            <Setter Property="Text" Value="Create profile"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsCreatingProfile}" Value="True">
+                                    <Setter Property="Text" Value="Analyzing screens..."/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+            </Button>
+            <TextBlock Text="Unsaved changes"
+                       Foreground="#F2C66D" VerticalAlignment="Center" Margin="10,0,0,0">
+                <TextBlock.Style>
+                    <Style TargetType="{x:Type TextBlock}">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasUnsavedChanges}" Value="True">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </WrapPanel>
+
+        <Grid Grid.Row="1" Margin="0,0,0,8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel>
+                <TextBlock Text="{Binding Status}" TextWrapping="Wrap"/>
+                <TextBlock Text="{Binding OverallResult}" FontWeight="SemiBold"
+                           Margin="0,2,0,0"/>
+            </StackPanel>
+            <TextBlock Grid.Column="1" Text="{Binding Timing}" Foreground="#ABABAB"
+                       FontSize="11" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </Grid>
+
+        <Grid Grid.Row="2">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="1.45*"/>
+                <ColumnDefinition Width="12"/>
+                <ColumnDefinition Width="0.9*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Background="#272727" BorderBrush="#363636"
+                    BorderThickness="1" CornerRadius="5" Padding="6" ClipToBounds="True">
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Text="Captured screen"
+                               Foreground="#F2F2F2" FontWeight="SemiBold"
+                               Margin="4,2,4,6"/>
+                    <TextBlock Grid.Row="1"
+                               Text="Click Capture death screen while the game shows it. To edit by hand, drag over the image to mark an area."
+                               Foreground="#ABABAB" TextWrapping="Wrap" TextAlignment="Center"
+                               MaxWidth="420" Margin="16,0"
+                               HorizontalAlignment="Center" VerticalAlignment="Center">
+                        <TextBlock.Style>
+                            <Style TargetType="{x:Type TextBlock}">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding CapturedImage}" Value="{x:Null}">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                    <ScrollViewer Grid.Row="1"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  VerticalScrollBarVisibility="Auto">
+                        <Viewbox Stretch="Uniform" MaxWidth="1000" MaxHeight="700">
+                            <Canvas x:Name="SelectionCanvas"
+                                    Width="{Binding FrameWidth}"
+                                    Height="{Binding FrameHeight}"
+                                    Background="Transparent"
+                                    MouseLeftButtonDown="SelectionCanvas_MouseLeftButtonDown"
+                                    MouseMove="SelectionCanvas_MouseMove"
+                                    MouseLeftButtonUp="SelectionCanvas_MouseLeftButtonUp">
+                                <Image Width="{Binding FrameWidth}" Height="{Binding FrameHeight}"
+                                       Source="{Binding CapturedImage}" Stretch="Fill"
+                                       IsHitTestVisible="False"/>
+                                <ItemsControl ItemsSource="{Binding RegionOverlays}"
+                                              Width="{Binding FrameWidth}" Height="{Binding FrameHeight}"
+                                              HorizontalAlignment="Left" VerticalAlignment="Top"
+                                              IsHitTestVisible="False">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <Canvas/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemContainerStyle>
+                                        <Style TargetType="{x:Type ContentPresenter}">
+                                            <Setter Property="Canvas.Left" Value="{Binding X}"/>
+                                            <Setter Property="Canvas.Top" Value="{Binding Y}"/>
+                                            <Setter Property="Width" Value="{Binding Width}"/>
+                                            <Setter Property="Height" Value="{Binding Height}"/>
+                                        </Style>
+                                    </ItemsControl.ItemContainerStyle>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Border BorderThickness="2" Background="{DynamicResource AccentFillBrush}">
+                                                <Border.Style>
+                                                    <Style TargetType="{x:Type Border}">
+                                                        <Setter Property="BorderBrush" Value="#F07167"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                                <Setter Property="BorderBrush" Value="#F2C66D"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                            </Border>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                                <Border x:Name="DragRectangle" Visibility="Collapsed"
+                                        BorderBrush="{DynamicResource AccentBrush}" BorderThickness="2"
+                                        Background="{DynamicResource AccentFillBrush}" IsHitTestVisible="False"
+                                        Panel.ZIndex="10"/>
+                            </Canvas>
+                        </Viewbox>
+                    </ScrollViewer>
+                </Grid>
+            </Border>
+
+            <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled">
+                <StackPanel>
+                    <GroupBox Header="Setup" Foreground="#F2F2F2" Padding="8">
+                        <StackPanel>
+                            <TextBlock Text="Capture both so the app can tell them apart."
+                                       TextWrapping="Wrap" Foreground="#ABABAB"/>
+                            <Grid Margin="0,8,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Text" Value="○  Death screen"/>
+                                            <Setter Property="Foreground" Value="#ABABAB"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasEventSample}" Value="True">
+                                                    <Setter Property="Text" Value="✓  Death screen"/>
+                                                    <Setter Property="Foreground" Value="#6CCB8B"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <Button Grid.Column="1" Content="Delete" Command="{Binding DeleteEventSampleCommand}"
+                                        Padding="10,2" FontSize="12" ToolTip="Remove this capture so you can take it again"
+                                        Visibility="{Binding HasEventSample, Converter={StaticResource BoolToVisibility}}"/>
+                            </Grid>
+                            <Grid Margin="0,4,0,0">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <TextBlock VerticalAlignment="Center">
+                                    <TextBlock.Style>
+                                        <Style TargetType="{x:Type TextBlock}">
+                                            <Setter Property="Text" Value="○  Gameplay screen"/>
+                                            <Setter Property="Foreground" Value="#ABABAB"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding HasNormalSample}" Value="True">
+                                                    <Setter Property="Text" Value="✓  Gameplay screen"/>
+                                                    <Setter Property="Foreground" Value="#6CCB8B"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </TextBlock.Style>
+                                </TextBlock>
+                                <Button Grid.Column="1" Content="Delete" Command="{Binding DeleteNormalSampleCommand}"
+                                        Padding="10,2" FontSize="12" ToolTip="Remove this capture so you can take it again"
+                                        Visibility="{Binding HasNormalSample, Converter={StaticResource BoolToVisibility}}"/>
+                            </Grid>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <Expander Header="Manual profile editing">
+                        <StackPanel Margin="0,5,0,0">
+                            <DockPanel Margin="0,0,0,5" LastChildFill="False">
+                                <Button Content="Test current screen"
+                                        Command="{Binding TestProfileCommand}"
+                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                <Button Content="Save edits"
+                                        Command="{Binding SaveProfileCommand}"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        DockPanel.Dock="Right"/>
+                                <Button Content="Draw new area"
+                                        Command="{Binding PrepareNewRegionCommand}"
+                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                <Button Content="Add area"
+                                        Command="{Binding AddRuleCommand}"
+                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                <ComboBox ItemsSource="{Binding RuleKinds}"
+                                          SelectedItem="{Binding NewRuleKind}"
+                                          DockPanel.Dock="Right" Width="110" Margin="4,0,0,0"
+                                          ToolTip="What the new area looks for. Color is fastest; Image match compares a reference picture; Text reads words with Windows OCR."/>
+                            </DockPanel>
+                    <GroupBox Header="What should the app recognize?"
+                              Foreground="#F2F2F2" Padding="8">
+                        <StackPanel>
+                            <DockPanel Margin="0,0,0,5" LastChildFill="False">
+                                <Button Content="New recognition"
+                                        Command="{Binding AddEventCommand}"
+                                        DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                <Button Content="Delete"
+                                        Command="{Binding RemoveEventCommand}"
+                                        DockPanel.Dock="Right"/>
+                            </DockPanel>
+                            <DataGrid ItemsSource="{Binding Events}"
+                                      SelectedItem="{Binding SelectedEvent}"
+                                      Height="82" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Recognition" Width="*"
+                                                        Binding="{Binding Name}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <TextBlock Text="Name" Foreground="#ABABAB" Margin="0,6,0,3"/>
+                            <TextBox Text="{Binding SelectedEventName, UpdateSourceTrigger=PropertyChanged}"
+                                     ToolTip="For example, Game over or Death screen."/>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <GroupBox Header="Screen areas" Foreground="#F2F2F2" Padding="8">
+                        <StackPanel>
+                            <TextBlock Text="Select an area to adjust it, or draw a new area on the screen."
+                                       Foreground="#ABABAB" TextWrapping="Wrap"
+                                       Margin="0,0,0,5"/>
+                            <DataGrid ItemsSource="{Binding Rules}"
+                                      SelectedItem="{Binding SelectedRule}"
+                                      Height="96" IsReadOnly="True">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="Area" Width="*"
+                                                        Binding="{Binding RegionName}"/>
+                                    <DataGridTextColumn Header="Looks for" Width="90"
+                                                        Binding="{Binding KindName}"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                            <Button Content="Delete selected area"
+                                    Command="{Binding RemoveRuleCommand}"
+                                    HorizontalAlignment="Right" Margin="0,5,0,0"/>
+                        </StackPanel>
+                    </GroupBox>
+
+                    <Expander Header="Advanced settings">
+                        <StackPanel Margin="0,5,0,0">
+                            <GroupBox Header="Display and capture" Foreground="#F2F2F2"
+                                      Padding="8">
+                                <StackPanel>
+                                    <DockPanel Margin="0,0,0,6">
+                                        <Button Content="Add mode"
+                                                Command="{Binding AddDisplayModeCommand}"
+                                                DockPanel.Dock="Right" Margin="4,0,0,0"/>
+                                        <Button Content="Remove mode"
+                                                Command="{Binding RemoveDisplayModeCommand}"
+                                                DockPanel.Dock="Right"/>
+                                        <ComboBox ItemsSource="{Binding DisplayModes}"
+                                                  SelectedItem="{Binding SelectedDisplayMode}">
+                                            <ComboBox.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Orientation="Horizontal">
+                                                        <TextBlock Text="{Binding MinimumAspectRatio, StringFormat='{}{0:F2}'}"/>
+                                                        <TextBlock Text="–" Margin="4,0"/>
+                                                        <TextBlock Text="{Binding MaximumAspectRatio, StringFormat='{}{0:F2}'}"/>
+                                                        <TextBlock Text=" aspect"/>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ComboBox.ItemTemplate>
+                                        </ComboBox>
+                                    </DockPanel>
+                                    <CheckBox Content="Only capture while the game is foreground"
+                                              IsChecked="{Binding ForegroundWindowOnly}"/>
+                                    <DockPanel Margin="0,5,0,0">
+                                        <TextBlock Text="Minimum capture interval (ms)" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding CaptureIntervalMilliseconds, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,4,0,0">
+                                        <TextBlock Text="Aspect ratio range" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding MinimumAspectRatio, UpdateSourceTrigger=LostFocus}"/>
+                                        <TextBlock Text="to" Foreground="#ABABAB" Margin="6,0"/>
+                                        <TextBox Text="{Binding MaximumAspectRatio, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,4,0,0">
+                                        <TextBlock Text="Minimum frame (pixels)" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding MinimumFrameWidth, UpdateSourceTrigger=LostFocus}"/>
+                                        <TextBlock Text="×" Foreground="#ABABAB" Margin="6,0"/>
+                                        <TextBox Text="{Binding MinimumFrameHeight, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Recognition behavior" Foreground="#F2F2F2"
+                                      Padding="8">
+                                <StackPanel>
+                                    <CheckBox Content="Recognition enabled"
+                                              IsChecked="{Binding SelectedEventEnabled}"/>
+                                    <CheckBox Content="All areas must match"
+                                              IsChecked="{Binding RequireAllRules}"
+                                              ToolTip="When unchecked, any matching area is enough."/>
+                                    <DockPanel Margin="0,3">
+                                        <TextBlock Text="Positive samples required" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding MinimumPositiveSamples, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock Text="Sample window (ms)" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding SampleWindowMilliseconds, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                    <DockPanel Margin="0,2">
+                                        <TextBlock Text="Repeat cooldown (ms)" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBox Text="{Binding CooldownMilliseconds, UpdateSourceTrigger=LostFocus}"/>
+                                    </DockPanel>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Selected area settings" Foreground="#F2F2F2"
+                                      Padding="8">
+                                <StackPanel>
+                                    <TextBlock Text="Area name" Foreground="#ABABAB" Margin="0,0,0,3"/>
+                                    <TextBox Text="{Binding RuleName, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBlock Text="{Binding SelectedRuleDescription}"
+                                               Foreground="#ABABAB" TextWrapping="Wrap" FontSize="11"
+                                               Margin="0,6,0,0"/>
+                                    <StackPanel Visibility="{Binding IsTextRule, Converter={StaticResource BoolToVisibility}}"
+                                                Margin="0,6,0,0">
+                                        <TextBlock Text="Phrases to look for (one per line)" Foreground="#ABABAB" Margin="0,0,0,3"/>
+                                        <TextBox Text="{Binding PhrasesText, UpdateSourceTrigger=PropertyChanged, Delay=300}"
+                                                 AcceptsReturn="True" MinHeight="48" MaxHeight="96"
+                                                 VerticalScrollBarVisibility="Auto"
+                                                 ToolTip="Case, spaces and punctuation are ignored; small OCR mistakes are tolerated."/>
+                                    </StackPanel>
+                                    <DockPanel Margin="0,6,0,0">
+                                        <DockPanel.Style>
+                                            <Style TargetType="DockPanel">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsImageRule}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding IsTextRule}" Value="True">
+                                                        <Setter Property="Visibility" Value="Visible"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </DockPanel.Style>
+                                        <TextBlock Text="{Binding MinimumSimilarity, StringFormat=Similarity required: {0:P0}}"
+                                                   Width="150" Foreground="#ABABAB"/>
+                                        <Slider Minimum="0.5" Maximum="1" SmallChange="0.01" LargeChange="0.05"
+                                                Value="{Binding MinimumSimilarity, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DockPanel>
+                                    <Expander Header="Color matching thresholds"
+                                              Visibility="{Binding IsColorRule, Converter={StaticResource BoolToVisibility}}">
+                                        <StackPanel Margin="0,5,0,0">
+                                            <TextBlock Text="Hue is the color angle: 0° red, 120° green, 240° blue. The range may wrap across 360°."
+                                                       Foreground="#ABABAB" TextWrapping="Wrap" FontSize="11"/>
+                                            <DockPanel Margin="0,6,0,0">
+                                                <TextBlock Text="{Binding HueMinimum, StringFormat=Hue start: {0:F0}°}"
+                                                           Width="150" Foreground="#ABABAB"/>
+                                                <Slider Minimum="0" Maximum="360"
+                                                        Value="{Binding HueMinimum, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding HueMaximum, StringFormat=Hue end: {0:F0}°}"
+                                                           Width="150" Foreground="#ABABAB"/>
+                                                <Slider Minimum="0" Maximum="360"
+                                                        Value="{Binding HueMaximum, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding SaturationMinimum, StringFormat=Minimum saturation: {0:P0}}"
+                                                           Width="150" Foreground="#ABABAB"/>
+                                                <Slider Minimum="0" Maximum="1"
+                                                        Value="{Binding SaturationMinimum, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding ValueMinimum, StringFormat=Minimum brightness: {0:P0}}"
+                                                           Width="150" Foreground="#ABABAB"/>
+                                                <Slider Minimum="0" Maximum="1"
+                                                        Value="{Binding ValueMinimum, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                            <DockPanel Margin="0,3,0,0">
+                                                <TextBlock Text="{Binding MinimumCoverage, StringFormat=Matching pixels required: {0:P0}}"
+                                                           Width="150" Foreground="#ABABAB"/>
+                                                <Slider Minimum="0" Maximum="1"
+                                                        Value="{Binding MinimumCoverage, UpdateSourceTrigger=PropertyChanged}"/>
+                                            </DockPanel>
+                                        </StackPanel>
+                                    </Expander>
+                                </StackPanel>
+                            </GroupBox>
+
+                            <GroupBox Header="Test details" Foreground="#F2F2F2"
+                                      Padding="8">
+                                <StackPanel>
+                                    <DataGrid ItemsSource="{Binding RuleResults}" Height="100"
+                                              IsReadOnly="True">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Area" Width="90"
+                                                                Binding="{Binding Rule}"/>
+                                            <DataGridTextColumn Header="Result" Width="55"
+                                                                Binding="{Binding Result}"/>
+                                            <DataGridTextColumn Header="Score" Width="60"
+                                                                Binding="{Binding Confidence}"/>
+                                            <DataGridTextColumn Header="Details" Width="*"
+                                                                Binding="{Binding Details}"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                    <DataGrid ItemsSource="{Binding EventResults}" Height="82"
+                                              IsReadOnly="True" Margin="0,5,0,0">
+                                        <DataGrid.Columns>
+                                            <DataGridTextColumn Header="Recognition" Width="*"
+                                                                Binding="{Binding EventName}"/>
+                                            <DataGridTextColumn Header="State" Width="1.5*"
+                                                                Binding="{Binding Status}"/>
+                                            <DataGridTextColumn Header="Cooldown" Width="70"
+                                                                Binding="{Binding Cooldown}"/>
+                                        </DataGrid.Columns>
+                                    </DataGrid>
+                                </StackPanel>
+                            </GroupBox>
+                            <Button Content="Delete recognition profile"
+                                    Click="DeleteRecognitionProfile_Click"
+                                    IsEnabled="{Binding HasRecognitionProfile}"
+                                    HorizontalAlignment="Right"
+                                    Margin="0,6,0,0"/>
+                        </StackPanel>
+                    </Expander>
+                        </StackPanel>
+                    </Expander>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</UserControl>

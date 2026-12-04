@@ -1,0 +1,96 @@
+# Unchudification
+
+A Windows app that turns in-game deaths into push-ups. It watches the games you choose, recognizes
+a death or game-over screen, and shows an overlay asking for a few push-ups. Your webcam can
+count them with on-device pose estimation, or you can count them by hand.
+
+Everything runs locally: no account, no cloud, no telemetry.
+
+## Features
+
+- **Game recognition**: per-game profiles with colour, image-match and on-screen text (Windows OCR) rules,
+  evaluated cheapest first. Automatic setup creates a profile from one event screenshot and one
+  normal gameplay screenshot; a profile editor lets you fine-tune areas and thresholds.
+- **Push-up challenges**: a full-screen overlay on the game's monitor with progress, audio cues and
+  a grace period between challenges.
+- **Webcam verification**: MoveNet pose estimation (ONNX Runtime, CPU) counts push-ups from your
+  elbow angle, with a per-user calibration. The camera is on only during a challenge or calibration.
+- **Low overhead**: nothing is captured unless a configured game is running and in the foreground;
+  idle CPU use is around 0.01%.
+- **Stays out of the way**: runs from the notification area (tray), can start with Windows, and
+  closing the window keeps it watching (Exit from the tray icon quits).
+
+## Safety and privacy
+
+- A challenge can always be skipped: press **Esc**, click **Skip**, or use Alt+F4. The app never
+  blocks Windows or locks you out of your computer.
+- Webcam frames stay in memory and are discarded after the challenge. Nothing is recorded or uploaded.
+- The app does not read or modify game memory and does not interact with anti-cheat software; it
+  only takes screenshots of the game window.
+- Settings, profiles and an error log live in `%LOCALAPPDATA%\Unchudification`.
+
+## Requirements
+
+- Windows 10 version 2004 (build 19041) or later, 64-bit
+- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (not needed for the self-contained package)
+- A webcam is optional
+
+Games in exclusive fullscreen may not be capturable; borderless or windowed mode works best.
+
+## Installing
+
+Unzip the release and double-click `Install.cmd`. It installs for your user only (no administrator
+rights), adds a Start menu shortcut, and lists the app in Settings > Apps for uninstalling. You can
+also run `Unchudification.exe` straight from the unzipped folder.
+
+## Building
+
+```powershell
+dotnet build Unchudification
+dotnet run --project Unchudification
+```
+
+Tests (a console program covering recognition, challenges, pose detection, calibration, sounds,
+capture fallback, false triggers, sound-cue matching and the main window layout):
+
+```powershell
+dotnet run --project Unchudification.RecognitionTests
+```
+
+Release package (runs the tests, publishes, zips to `artifacts\`):
+
+```powershell
+.\tools\publish.ps1              # needs the .NET 10 Desktop Runtime on the target PC
+.\tools\publish.ps1 -SelfContained
+```
+
+## Customizing sounds
+
+Put WAV files with the same names as those in `Unchudification/Assets/Sounds` into
+`%LOCALAPPDATA%\Unchudification\Sounds` to replace them without rebuilding.
+`tools/generate_placeholder_sounds.py` regenerates the placeholder sounds.
+
+## Project layout
+
+| Folder | Contents |
+|---|---|
+| `Unchudification/Services` | Process monitoring, window capture, recognition strategies, challenge manager, settings, sounds |
+| `Unchudification/ExerciseSystem` | Camera access, pose estimation, push-up detection and calibration |
+| `Unchudification/ViewModels`, `Views` | WPF user interface (MVVM) |
+| `Unchudification.RecognitionTests` | Test program and benchmarks |
+| `tools` | Release script and sound generator |
+
+## Third-party components
+
+- [ONNX Runtime](https://github.com/microsoft/onnxruntime) (MIT License)
+- MoveNet SinglePose Lightning by Google (Apache License 2.0), ONNX conversion from
+  [Xenova/movenet-singlepose-lightning](https://huggingface.co/Xenova/movenet-singlepose-lightning)
+
+## License
+
+Unchudification is free software under the [GNU General Public License v3.0 or later](LICENSE).
+You may use, study, share and modify it; if you distribute a modified version, you must share its
+source code under the same licence.
+
+The bundled ONNX Runtime (MIT) and MoveNet model (Apache 2.0) keep their own licences, both
+compatible with the GPL.

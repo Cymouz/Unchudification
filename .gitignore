@@ -1,0 +1,36 @@
+# Private project documentation
+Project.md
+
+# Build output
+bin/
+obj/
+[Dd]ebug/
+[Rr]elease/
+*.binlog
+
+# Release packages and screenshots (tools/publish.ps1, test renders)
+artifacts/
+
+# Test results
+TestResults/
+
+# Editor and IDE settings
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+*.userprefs
+
+# Local logs and crash dumps
+*.log
+*.dmp
+
+# Python caches (tools/*.py)
+__pycache__/
+*.pyc
+
+# OS files
+Thumbs.db
+desktop.ini
+.DS_Store
