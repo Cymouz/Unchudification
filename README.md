@@ -32,16 +32,22 @@ Everything runs locally: no account, no cloud, no telemetry.
 ## Requirements
 
 - Windows 10 version 2004 (build 19041) or later, 64-bit
-- [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) (not needed for the self-contained package)
 - A webcam is optional
 
 Games in exclusive fullscreen may not be capturable; borderless or windowed mode works best.
 
 ## Installing
 
-Unzip the release and double-click `Install.cmd`. It installs for your user only (no administrator
-rights), adds a Start menu shortcut, and lists the app in Settings > Apps for uninstalling. You can
-also run `Unchudification.exe` straight from the unzipped folder.
+Download `Unchudification-Setup-<version>.exe` from the
+[latest release](https://github.com/Cymouz/Unchudification/releases/latest) and run it. It installs
+for your user only (no administrator rights), includes everything it needs, adds a Start menu
+shortcut, and can be removed from Settings > Apps. Your settings and game setups are kept unless
+you choose to delete them when uninstalling.
+
+Prefer not to install? The `-portable.zip` runs from any folder.
+
+Windows may show a SmartScreen warning because the installer isn't code-signed: choose
+More info > Run anyway.
 
 ## Building
 
@@ -57,11 +63,12 @@ capture fallback, false triggers, sound-cue matching and the main window layout)
 dotnet run --project Unchudification.RecognitionTests
 ```
 
-Release package (runs the tests, publishes, zips to `artifacts\`):
+Release build (runs the tests, then puts `Unchudification-Setup-<version>.exe` and a portable zip in
+`artifacts\`). Setup.exe needs [Inno Setup 6](https://jrsoftware.org/isinfo.php)
+(`winget install JRSoftware.InnoSetup`):
 
 ```powershell
-.\tools\publish.ps1              # needs the .NET 10 Desktop Runtime on the target PC
-.\tools\publish.ps1 -SelfContained
+.\tools\publish.ps1
 ```
 
 ## Customizing sounds
