@@ -117,6 +117,8 @@ public sealed class PoseVerificationSession : IAsyncDisposable
 
             _estimator?.Dispose();
             _estimator = null;
+            // Numbers only (see PushUpTrace); written once the worker has stopped.
+            _detector.Trace?.Save();
             _pendingFrame = null;
             _frameSignal.Dispose();
             _stopping.Dispose();

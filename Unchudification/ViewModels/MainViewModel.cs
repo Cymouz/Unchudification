@@ -191,8 +191,17 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     };
 
     /// <summary>Creates a detector for the chosen sensitivity and the saved calibration.</summary>
-    public PushUpDetector CreatePushUpDetector() =>
-        PushUpDetector.Create(_settings.PushUpSensitivity, _settings.PushUpCalibration);
+    public PushUpDetector CreatePushUpDetector()
+    {
+        var probe = PushUpDetector.Create(_settings.PushUpSensitivity, _settings.PushUpCalibration);
+        var calibration = _settings.PushUpCalibration is { } saved
+            ? $"calibrated {saved.ObservedBottomAngle:F0}-{saved.ObservedTopAngle:F0}"
+            : "not calibrated";
+        var trace = new PushUpTrace(
+            $"Challenge (version {typeof(MainViewModel).Assembly.GetName().Version?.ToString(3)}): " +
+            $"{_settings.PushUpSensitivity}, {calibration}, top >= {probe.UpAngle:F0}, bottom <= {probe.DownAngle:F0}");
+        return PushUpDetector.Create(_settings.PushUpSensitivity, _settings.PushUpCalibration, trace);
+    }
 
     /// <summary>Pauses automatic challenges while the camera is used for calibration.</summary>
     public void BeginCalibration()

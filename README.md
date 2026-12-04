@@ -61,7 +61,9 @@ is out.
 ### Push-ups not counting?
 
 Try Settings > Camera > Push-up sensitivity (Strict, Normal or Relaxed)
-or calibrate.
+or calibrate. Each challenge adds a short line of numbers to
+`%LOCALAPPDATA%\Unchudification\Logs\pushups.log` (elbow angles and which check passed or failed
+on each camera frame; no images). It stays on your PC and shows why a push-up wasn't counted.
 
 ## Building
 

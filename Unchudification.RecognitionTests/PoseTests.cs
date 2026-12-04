@@ -12,6 +12,7 @@ static class PoseTests
         DetectorCountsPushUps();
         DetectorRejectsNonPushUps();
         DetectorHandlesFootageCases();
+        ReturnToTopCountsRightAway();
         SessionLifecycle().GetAwaiter().GetResult();
         OverlayFallsBackToManual().GetAwaiter().GetResult();
         RealModelSmokeTest();
@@ -378,6 +379,75 @@ static class PoseTests
         var leaningUp = Build(shoulder: (100, 100), elbow: (100, 150), wrist: (100, 200), hip: (150, 210));
         Check(Count(new[] { (leaningUp, 4), (Down(hipBelowShoulder: true), 4), (leaningUp, 4) }) == 0,
             "A torso steeper than 60° (leaning or standing) must not count.");
+    }
+
+    /// <summary>
+    /// Field report: push-ups often only counted once the user stood up. At the top of their
+    /// push-up the straight arm didn't point down enough (or the torso looked upright from the
+    /// camera's angle); standing passes both checks. After a real bottom position, Normal and
+    /// Relaxed now count as soon as the elbow straightens.
+    /// </summary>
+    private static void ReturnToTopCountsRightAway()
+    {
+        // Straight arm angled forward (about 15 degrees below horizontal), hip in view.
+        var slantedTop = Build(shoulder: (100, 100), elbow: (147, 112), wrist: (194, 125), hip: (250, 110));
+        // Straight arm pointing down, but the torso looks steep from a camera in front.
+        var steepTop = Build(shoulder: (100, 100), elbow: (100, 150), wrist: (100, 200), hip: (110, 190));
+
+        foreach (var (top, name) in new[] { (slantedTop, "slanted arm"), (steepTop, "steep-looking torso") })
+        {
+            int Count(PushUpDetector detector)
+            {
+                var reps = Feed(detector, Up(), 3);
+                for (var i = 0; i < 3; i++)
+                {
+                    reps += Feed(detector, Down(), 3);
+                    reps += Feed(detector, top, 3);
+                }
+
+                return reps;
+            }
+
+            var trace = new PushUpTrace("test");
+            var normal = Count(PushUpDetector.Create(PushUpSensitivity.Normal, trace: trace));
+            var relaxed = Count(PushUpDetector.Create(PushUpSensitivity.Relaxed));
+            var strict = Count(PushUpDetector.Create(PushUpSensitivity.Strict));
+            Check(normal == 3 && relaxed == 3, $"Coming back up with a {name} should count (normal {normal}, relaxed {relaxed}).");
+            Check(strict == 0, $"Strict keeps requiring the full top position ({name}: {strict}).");
+            Check(trace.FrameCount == 21 && trace.Summary().Contains("3 counted"), "The trace should record every frame.");
+        }
+
+        // Such a top never starts a push-up by itself: wall push-ups stay at zero.
+        var wall = Build(shoulder: (100, 100), elbow: (147, 112), wrist: (194, 125), hip: null);
+        var fromWall = PushUpDetector.Create(PushUpSensitivity.Relaxed);
+        var wallReps = 0;
+        for (var i = 0; i < 3; i++)
+        {
+            wallReps += Feed(fromWall, wall, 3) + Feed(fromWall, Down(), 3);
+        }
+
+        Check(wallReps == 0, "A slanted straight arm must not be accepted as the first top position.");
+
+        // The log is numbers and letters only and lands in the given file.
+        var path = Path.Combine(Path.GetTempPath(), "unchud-trace-" + Guid.NewGuid().ToString("N") + ".log");
+        try
+        {
+            var log = new PushUpTrace("Challenge (test): Normal");
+            var detector = PushUpDetector.Create(PushUpSensitivity.Normal, trace: log);
+            Feed(detector, Up(), 3);
+            Feed(detector, Down(), 3);
+            Feed(detector, slantedTop, 3);
+            Feed(detector, Missing(), 1);
+            Check(log.Save(path), "The push-up log should be written.");
+            var text = File.ReadAllText(path);
+            Check(text.Contains("Challenge (test): Normal") && text.Contains("U+") && text.Contains('A') && text.Contains("1 counted"),
+                $"The push-up log should show positions, the count and missing arms: {text}");
+            Check(!new PushUpTrace("empty").Save(path), "An empty trace should not be written.");
+        }
+        finally
+        {
+            File.Delete(path);
+        }
     }
 
     // Side view, left arm toward the camera. Image Y grows downward.

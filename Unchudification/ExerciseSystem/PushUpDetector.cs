@@ -59,13 +59,28 @@ public sealed class PushUpDetector
     /// angle: 0.5 is 30°. Lower accepts flatter camera angles.
     /// </summary>
     public double ArmDownMinimumSine { get; init; } = 0.5;
+    /// <summary>
+    /// After a real bottom position, coming back up skips the "torso not upright" check and
+    /// only needs the arm a little below horizontal. The full checks still decide the first
+    /// top position, so wall push-ups and curls never start a repetition, but camera angles
+    /// that make the top look odd no longer hold the count back until the user stands up.
+    /// </summary>
+    public bool LenientReturn { get; init; }
+
+    /// <summary>Arm-down requirement while coming back up with <see cref="LenientReturn"/>.</summary>
+    public const double ReturnArmDownMinimumSine = 0.2;
+    /// <summary>Optional per-frame record for the local push-up log (numbers only, no images).</summary>
+    public PushUpTrace? Trace { get; init; }
 
     /// <summary>
     /// Builds a detector for a sensitivity, using the user's calibration when there is one.
     /// A calibration remembers the user's own top and bottom angles, so the thresholds are
     /// placed inside that range: further inside is more forgiving.
     /// </summary>
-    public static PushUpDetector Create(PushUpSensitivity sensitivity, PushUpCalibration? calibration = null)
+    public static PushUpDetector Create(
+        PushUpSensitivity sensitivity,
+        PushUpCalibration? calibration = null,
+        PushUpTrace? trace = null)
     {
         var (inset, defaultUp, defaultDown, smoothing, frames, score, armSine) = sensitivity switch
         {
@@ -93,7 +108,9 @@ public sealed class PushUpDetector
             SmoothingFactor = smoothing,
             RequiredStableFrames = frames,
             MinimumKeypointScore = score,
-            ArmDownMinimumSine = armSine
+            ArmDownMinimumSine = armSine,
+            LenientReturn = sensitivity != PushUpSensitivity.Strict,
+            Trace = trace
         };
     }
 
@@ -109,9 +126,17 @@ public sealed class PushUpDetector
     public PushUpUpdate Process(Pose pose)
     {
         ArgumentNullException.ThrowIfNull(pose);
+        var update = ProcessCore(pose, out var reason);
+        Trace?.Add(update, reason);
+        return update;
+    }
+
+    private PushUpUpdate ProcessCore(Pose pose, out char reason)
+    {
         if (!TrySelectArm(pose, out var shoulder, out var elbow, out var wrist, out var hip))
         {
             ResetCandidate();
+            reason = PushUpTrace.ArmNotVisible;
             return new PushUpUpdate(false, _phase, null,
                 "Move so your shoulder, elbow and wrist are visible to the camera.");
         }
@@ -120,12 +145,16 @@ public sealed class PushUpDetector
         if (upperArm < 1)
         {
             ResetCandidate();
+            reason = PushUpTrace.TooClose;
             return new PushUpUpdate(false, _phase, null, "Move further from the camera.");
         }
 
-        if (hip is { } visibleHip && IsUpright(shoulder, visibleHip, upperArm))
+        // Coming back up from a real bottom position (see LenientReturn).
+        var returning = LenientReturn && _phase == PushUpPhase.Down && _wentDownFromUp;
+        if (!returning && hip is { } visibleHip && IsUpright(shoulder, visibleHip, upperArm))
         {
             ResetCandidate();
+            reason = PushUpTrace.Upright;
             return new PushUpUpdate(false, _phase, null, "Get into push-up position.");
         }
 
@@ -138,7 +167,9 @@ public sealed class PushUpDetector
         var wristsLow = wrist.Y >= elbow.Y - (0.35 * upperArm);
         // At the top of a floor or knee push-up the straight arm points down at the floor;
         // in a wall push-up (or arms held out while standing) it points sideways.
-        var armPointsDown = ArmPointsDown(shoulder, wrist, ArmDownMinimumSine);
+        // Coming back up only needs the arm clearly off horizontal (about 12°): enough to tell
+        // a push-up's top from arms stretched out flat (hand-release) or a wall push-up.
+        var armPointsDown = ArmPointsDown(shoulder, wrist, returning ? ReturnArmDownMinimumSine : ArmDownMinimumSine);
         var observed = _smoothedAngle >= UpAngle && armPointsDown
             ? PushUpPhase.Up
             : _smoothedAngle <= DownAngle && wristsLow
@@ -193,6 +224,15 @@ public sealed class PushUpDetector
                 ? PushUpEvent.Counted
                 : observed == PushUpPhase.Up ? PushUpEvent.ReachedUp : PushUpEvent.ReachedDown;
         }
+
+        reason = observed switch
+        {
+            PushUpPhase.Up => PushUpTrace.Up,
+            PushUpPhase.Down => PushUpTrace.Down,
+            _ when _smoothedAngle >= UpAngle => PushUpTrace.ArmNotPointingDown,
+            _ when _smoothedAngle <= DownAngle => PushUpTrace.WristsHigh,
+            _ => PushUpTrace.Between
+        };
 
         var status = pushUpEvent == PushUpEvent.Declined
             ? "Go lower: that one did not count."
