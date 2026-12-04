@@ -2,6 +2,17 @@ using System;
 
 namespace Unchudification.ExerciseSystem;
 
+/// <summary>How strictly push-ups are judged. Saved in settings; Normal is the default.</summary>
+public enum PushUpSensitivity
+{
+    /// <summary>Full range of motion; the original thresholds.</summary>
+    Strict,
+    /// <summary>Counts most honest push-ups, also quick ones.</summary>
+    Normal,
+    /// <summary>Counts shallower push-ups and works with poorer camera angles.</summary>
+    Relaxed
+}
+
 public enum PushUpPhase
 {
     Unknown,
@@ -43,6 +54,48 @@ public sealed class PushUpDetector
     public double DownAngle { get; init; } = 105;
     public int RequiredStableFrames { get; init; } = 2;
     public double SmoothingFactor { get; init; } = 0.5;
+    /// <summary>
+    /// How far below horizontal the straight arm must point at the top, as the sine of the
+    /// angle: 0.5 is 30°. Lower accepts flatter camera angles.
+    /// </summary>
+    public double ArmDownMinimumSine { get; init; } = 0.5;
+
+    /// <summary>
+    /// Builds a detector for a sensitivity, using the user's calibration when there is one.
+    /// A calibration remembers the user's own top and bottom angles, so the thresholds are
+    /// placed inside that range: further inside is more forgiving.
+    /// </summary>
+    public static PushUpDetector Create(PushUpSensitivity sensitivity, PushUpCalibration? calibration = null)
+    {
+        var (inset, defaultUp, defaultDown, smoothing, frames, score, armSine) = sensitivity switch
+        {
+            PushUpSensitivity.Strict => (0.30, 145.0, 105.0, 0.5, 2, 0.30f, 0.50),
+            PushUpSensitivity.Relaxed => (0.42, 135.0, 120.0, 0.8, 1, 0.20f, 0.34),
+            _ => (0.38, 140.0, 112.0, 0.7, 2, 0.25f, 0.42)
+        };
+
+        double up = defaultUp, down = defaultDown;
+        if (calibration is { } saved && saved.IsValid())
+        {
+            (up, down) = (saved.UpAngle, saved.DownAngle);
+            var top = saved.ObservedTopAngle;
+            var bottom = saved.ObservedBottomAngle;
+            if (double.IsFinite(top) && double.IsFinite(bottom) && top - bottom >= PushUpCalibrator.MinimumRange)
+            {
+                (up, down) = PushUpCalibrator.Thresholds(top, bottom, inset);
+            }
+        }
+
+        return new PushUpDetector
+        {
+            UpAngle = up,
+            DownAngle = down,
+            SmoothingFactor = smoothing,
+            RequiredStableFrames = frames,
+            MinimumKeypointScore = score,
+            ArmDownMinimumSine = armSine
+        };
+    }
 
     private PushUpPhase _phase = PushUpPhase.Unknown;
     private PushUpPhase _candidate = PushUpPhase.Unknown;
@@ -85,7 +138,7 @@ public sealed class PushUpDetector
         var wristsLow = wrist.Y >= elbow.Y - (0.35 * upperArm);
         // At the top of a floor or knee push-up the straight arm points down at the floor;
         // in a wall push-up (or arms held out while standing) it points sideways.
-        var armPointsDown = ArmPointsDown(shoulder, wrist);
+        var armPointsDown = ArmPointsDown(shoulder, wrist, ArmDownMinimumSine);
         var observed = _smoothedAngle >= UpAngle && armPointsDown
             ? PushUpPhase.Up
             : _smoothedAngle <= DownAngle && wristsLow
@@ -200,12 +253,12 @@ public sealed class PushUpDetector
     /// The shoulder-to-wrist line is more than 30° below horizontal. Checked on real footage:
     /// rejects wall push-ups and the arms-out "hand release" position lying flat, keeps floor and knee push-ups.
     /// </summary>
-    private static bool ArmPointsDown(PoseKeypoint shoulder, PoseKeypoint wrist)
+    private static bool ArmPointsDown(PoseKeypoint shoulder, PoseKeypoint wrist, double minimumSine)
     {
         var dx = wrist.X - shoulder.X;
         var dy = wrist.Y - shoulder.Y;
         var length = Math.Sqrt((dx * dx) + (dy * dy));
-        return length > 0 && dy >= 0.5 * length;
+        return length > 0 && dy >= minimumSine * length;
     }
 
     private static float MinScore(PoseKeypoint a, PoseKeypoint b, PoseKeypoint c) =>

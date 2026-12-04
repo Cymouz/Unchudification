@@ -45,7 +45,8 @@ public partial class MainWindow : Window
             new ChallengeManager(),
             new AppSettingsStore(),
             new SoundService(),
-            new StartupRegistration());
+            new StartupRegistration(),
+            new UpdateService());
 
         if (DataContext is MainViewModel viewModel)
         {
@@ -63,7 +64,31 @@ public partial class MainWindow : Window
                 screenCapture,
                 recognitionCoordinator);
             CreateTrayIcon(viewModel);
+            if (viewModel.Updates is { } updates)
+            {
+                updates.IsWindowVisible = () => IsVisible && WindowState != WindowState.Minimized;
+                updates.InstallRequested += InstallUpdate;
+            }
         }
+    }
+
+    /// <summary>
+    /// Starts the downloaded installer and exits so it can replace the files. The installer
+    /// waits for this copy to close, then starts the new version.
+    /// </summary>
+    private void InstallUpdate(object? sender, UpdateInstallRequest request)
+    {
+        try
+        {
+            UpdateService.StartInstaller(request.InstallerPath, request.Minimized);
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or System.IO.IOException)
+        {
+            CrashLog.Write("Starting the update", exception);
+            return;
+        }
+
+        ExitApplication();
     }
 
     /// <summary>

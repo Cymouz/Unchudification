@@ -4,7 +4,8 @@ A Windows app that turns in-game deaths into push-ups. It watches the games you 
 a death or game-over screen, and shows an overlay asking for a few push-ups. Your webcam can
 count them with on-device pose estimation, or you can count them by hand.
 
-Everything runs locally: no account, no cloud, no telemetry.
+Everything runs locally: no account, no cloud, no telemetry. The only network use is the optional
+update check, which asks GitHub once a day whether there is a newer release.
 
 ## Features
 
@@ -48,6 +49,19 @@ Prefer not to install? The `-portable.zip` runs from any folder.
 
 Windows may show a SmartScreen warning because the installer isn't code-signed: choose
 More info > Run anyway.
+
+### Updates
+
+From version 0.1.2 the installed app keeps itself up to date (Settings > Updates; on by default).
+It downloads a new release from this repository's GitHub releases, checks it against GitHub's
+SHA-256, and installs it when no game is running and the window is closed, then starts again in
+the tray. Turn it off to only update by hand. The portable copy just tells you when a new version
+is out.
+
+### Push-ups not counting?
+
+Try Settings > Camera > Push-up sensitivity (Strict, Normal or Relaxed)
+or calibrate.
 
 ## Building
 

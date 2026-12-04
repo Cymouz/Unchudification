@@ -20,11 +20,11 @@ public sealed class PushUpCalibration
         DownAngle is >= PushUpCalibrator.MinimumDownAngle and <= PushUpCalibrator.MaximumDownAngle &&
         UpAngle - DownAngle >= PushUpCalibrator.MinimumThresholdGap;
 
-    public PushUpDetector CreateDetector() => new() { UpAngle = UpAngle, DownAngle = DownAngle };
+    public PushUpDetector CreateDetector(PushUpSensitivity sensitivity = PushUpSensitivity.Strict) =>
+        PushUpDetector.Create(sensitivity, this);
 
     public string Describe() =>
-        $"Calibrated {CalibratedAt.ToLocalTime():g}: your range {ObservedBottomAngle:F0}°–{ObservedTopAngle:F0}°, " +
-        $"counting arms extended at ≥ {UpAngle:F0}° and bent at ≤ {DownAngle:F0}°.";
+        $"Calibrated {CalibratedAt.ToLocalTime():g}: your elbow moves between {ObservedBottomAngle:F0}° and {ObservedTopAngle:F0}°.";
 }
 
 /// <summary>The position change caused by the latest sample, for audio feedback.</summary>
@@ -181,8 +181,7 @@ public sealed class PushUpCalibrator
             return false;
         }
 
-        var up = Math.Clamp(top - (range * ThresholdInset), MinimumUpAngle, MaximumUpAngle);
-        var down = Math.Clamp(bottom + (range * ThresholdInset), MinimumDownAngle, MaximumDownAngle);
+        var (up, down) = Thresholds(top, bottom, ThresholdInset);
         if (up - down < MinimumThresholdGap)
         {
             error = "Your top and bottom positions look too similar from this camera angle. Place the camera to your side and try again.";
@@ -200,6 +199,25 @@ public sealed class PushUpCalibrator
         };
         error = string.Empty;
         return true;
+    }
+
+    /// <summary>
+    /// Places the thresholds <paramref name="inset"/> of the range inside the user's top and
+    /// bottom angles, keeping at least <see cref="MinimumThresholdGap"/> between them.
+    /// </summary>
+    public static (double Up, double Down) Thresholds(double top, double bottom, double inset)
+    {
+        var range = top - bottom;
+        var up = Math.Clamp(top - (range * inset), MinimumUpAngle, MaximumUpAngle);
+        var down = Math.Clamp(bottom + (range * inset), MinimumDownAngle, MaximumDownAngle);
+        if (up - down < MinimumThresholdGap && range >= MinimumThresholdGap)
+        {
+            var middle = (top + bottom) / 2;
+            up = Math.Clamp(middle + (MinimumThresholdGap / 2), MinimumUpAngle, MaximumUpAngle);
+            down = Math.Clamp(middle - (MinimumThresholdGap / 2), MinimumDownAngle, MaximumDownAngle);
+        }
+
+        return (Math.Round(up), Math.Round(down));
     }
 
     private static double Median(List<double> values)

@@ -241,6 +241,14 @@ static class UsabilityTests
         }
     }
 
+    /// <summary>The render never goes online.</summary>
+    private sealed class OfflineHandler : System.Net.Http.HttpMessageHandler
+    {
+        protected override Task<System.Net.Http.HttpResponseMessage> SendAsync(
+            System.Net.Http.HttpRequestMessage request, CancellationToken cancellationToken) =>
+            throw new System.Net.Http.HttpRequestException("offline");
+    }
+
     private static TabControl? FindTabControl(DependencyObject root) =>
         LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>()
             .Select(child => child as TabControl ?? FindTabControl(child))
@@ -259,7 +267,8 @@ static class UsabilityTests
                 useTimer: false),
             new ChallengeManager(),
             new AppSettingsStore(settingsPath),
-            startupRegistration: startup);
+            startupRegistration: startup,
+            updateService: new UpdateService(new OfflineHandler(), Path.Combine(Path.GetDirectoryName(settingsPath)!, "Updates"), new Version(0, 1, 1)));
     }
 
     private static bool IsShown(DependencyObject? element)

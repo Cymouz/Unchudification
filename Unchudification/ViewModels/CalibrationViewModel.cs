@@ -264,9 +264,9 @@ public sealed class CalibrationViewModel : ViewModelBase
         {
             Result = calibration;
             ResultText =
-                $"Your elbow moved between {calibration!.ObservedBottomAngle:F0}Â° and {calibration.ObservedTopAngle:F0}Â°. " +
-                $"Push-ups will count when your arms reach {calibration.UpAngle:F0}Â° at the top and {calibration.DownAngle:F0}Â° at the bottom.";
-            Instruction = "Save to use these thresholds for every challenge, or try again.";
+                $"Your elbow moved between {calibration!.ObservedBottomAngle:F0}° and {calibration.ObservedTopAngle:F0}°. " +
+                "Push-ups will be judged against your own range.";
+            Instruction = "Save to use your range for every challenge, or try again.";
             PoseStatus = string.Empty;
             Step = CalibrationStep.Succeeded;
             _sounds.Play(SoundCue.CalibrationSucceeded);
@@ -302,7 +302,7 @@ public sealed class CalibrationViewModel : ViewModelBase
 
     private void UpdateAngle(PushUpUpdate update)
     {
-        AngleText = update.ElbowAngle is { } angle ? $"Elbow angle: {angle:F0}Â°" : "Elbow angle: â€”";
+        AngleText = update.ElbowAngle is { } angle ? $"Elbow angle: {angle:F0}°" : "Elbow angle: —";
     }
 
     private void HandleFrameProcessed(object? sender, PoseFrameResult result)

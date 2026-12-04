@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Unchudification.ExerciseSystem;
 
 namespace Unchudification.Services;
@@ -17,6 +18,12 @@ public sealed class AppSettings
     /// <summary>The "still running in the tray" notice is shown once.</summary>
     public bool HasSeenTrayNotice { get; set; }
     public PushUpCalibration? PushUpCalibration { get; set; }
+    [JsonConverter(typeof(JsonStringEnumConverter<PushUpSensitivity>))]
+    public PushUpSensitivity PushUpSensitivity { get; set; } = PushUpSensitivity.Normal;
+    /// <summary>Check GitHub for new versions and install them when the app is idle.</summary>
+    public bool AutomaticUpdates { get; set; } = true;
+    /// <summary>Last successful update check, so restarts don't check again right away.</summary>
+    public DateTimeOffset? LastUpdateCheck { get; set; }
     public int LifetimeCompletedChallenges { get; set; }
     public int LifetimePushUps { get; set; }
 }
@@ -52,6 +59,10 @@ public sealed class AppSettingsStore
                     settings.GracePeriodSeconds =
                         Math.Clamp(settings.GracePeriodSeconds, 0, MaximumGracePeriodSeconds);
                     settings.SoundVolumePercent = Math.Clamp(settings.SoundVolumePercent, 0, 100);
+                    if (!Enum.IsDefined(settings.PushUpSensitivity))
+                    {
+                        settings.PushUpSensitivity = PushUpSensitivity.Normal;
+                    }
                     if (settings.PushUpCalibration is { } calibration && !calibration.IsValid())
                     {
                         // A hand-edited or outdated calibration must not break push-up counting.

@@ -44,7 +44,8 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         ChallengeManager challengeManager,
         AppSettingsStore settingsStore,
         ISoundService? sounds = null,
-        StartupRegistration? startupRegistration = null)
+        StartupRegistration? startupRegistration = null,
+        UpdateService? updateService = null)
     {
         _startupRegistration = startupRegistration;
         Sounds = sounds ?? NullSoundService.Instance;
@@ -88,7 +89,20 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _gameMonitor.GameProcessChanged += HandleGameProcessChanged;
         _gameMonitor.MonitoringError += HandleMonitoringError;
         LoadProfiles();
+
+        if (updateService is not null)
+        {
+            Updates = new UpdatesViewModel(
+                updateService,
+                _settings,
+                _settingsStore,
+                isIdle: () => _challengeManager.ActiveChallenge is null && !_isCalibrating && _runningGames.Count == 0,
+                canInstall: UpdateService.IsInstalledCopy);
+        }
     }
+
+    /// <summary>The Updates setting; null in tests and previews.</summary>
+    public UpdatesViewModel? Updates { get; }
 
     public ObservableCollection<GameProfile> Profiles { get; }
     public ObservableCollection<RunningProcessInfo> RunningProcesses { get; }
@@ -145,13 +159,40 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     public string CalibrationStatus => _settings.PushUpCalibration is { } calibration
         ? calibration.Describe()
-        : "Not calibrated: using default thresholds (arms extended ≥ 145°, bent ≤ 105°).";
+        : "Not calibrated: using typical push-up angles. Calibrate if push-ups are missed.";
 
     public PushUpCalibration? CurrentCalibration => _settings.PushUpCalibration;
 
-    /// <summary>Creates a detector using the saved calibration, or defaults.</summary>
+    public static IReadOnlyList<PushUpSensitivity> PushUpSensitivities { get; } =
+        new[] { PushUpSensitivity.Strict, PushUpSensitivity.Normal, PushUpSensitivity.Relaxed };
+
+    public PushUpSensitivity PushUpSensitivity
+    {
+        get => _settings.PushUpSensitivity;
+        set
+        {
+            if (_settings.PushUpSensitivity == value || !Enum.IsDefined(value))
+            {
+                return;
+            }
+
+            _settings.PushUpSensitivity = value;
+            _settingsStore.Save(_settings);
+            RaisePropertyChanged();
+            RaisePropertyChanged(nameof(PushUpSensitivityDescription));
+        }
+    }
+
+    public string PushUpSensitivityDescription => _settings.PushUpSensitivity switch
+    {
+        PushUpSensitivity.Strict => "Full push-ups only: arms straight at the top, chest low at the bottom",
+        PushUpSensitivity.Relaxed => "Counts shallower push-ups and copes with awkward camera angles",
+        _ => "Counts honest push-ups, quick ones too"
+    };
+
+    /// <summary>Creates a detector for the chosen sensitivity and the saved calibration.</summary>
     public PushUpDetector CreatePushUpDetector() =>
-        _settings.PushUpCalibration?.CreateDetector() ?? new PushUpDetector();
+        PushUpDetector.Create(_settings.PushUpSensitivity, _settings.PushUpCalibration);
 
     /// <summary>Pauses automatic challenges while the camera is used for calibration.</summary>
     public void BeginCalibration()
@@ -435,6 +476,7 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         _recognitionMonitor.Dispose();
         _challengeManager.ChallengeStarted -= HandleChallengeStarted;
         _challengeManager.ChallengeEnded -= HandleChallengeEnded;
+        Updates?.Dispose();
     }
 
     private void LoadProfiles()

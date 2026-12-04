@@ -1681,7 +1681,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         RaisePropertyChanged(nameof(IsFrameOutdated));
         RuleResults.Clear();
         EventResults.Clear();
-        OverallResult = "Changes not tested â€” test again.";
+        OverallResult = "Changes not tested — test again.";
         Status = status;
         RefreshCommands();
     }

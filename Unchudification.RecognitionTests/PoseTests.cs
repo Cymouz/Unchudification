@@ -48,7 +48,16 @@ static class PoseTests
 
     private static void DetectorRejectsNonPushUps()
     {
-        var curl = new PushUpDetector();
+        DetectorRejectsNonPushUps(() => new PushUpDetector());
+        foreach (var sensitivity in Enum.GetValues<PushUpSensitivity>())
+        {
+            DetectorRejectsNonPushUps(() => PushUpDetector.Create(sensitivity));
+        }
+    }
+
+    private static void DetectorRejectsNonPushUps(Func<PushUpDetector> create)
+    {
+        var curl = create();
         var reps = 0;
         for (var i = 0; i < 3; i++)
         {
@@ -58,7 +67,7 @@ static class PoseTests
 
         Check(reps == 0, "Arm curls (wrists above elbows) should not count.");
 
-        var standing = new PushUpDetector();
+        var standing = create();
         reps = 0;
         for (var i = 0; i < 3; i++)
         {
@@ -330,9 +339,19 @@ static class PoseTests
     /// </summary>
     private static void DetectorHandlesFootageCases()
     {
-        static int Count(IEnumerable<(Pose Pose, int Frames)> script)
+        DetectorHandlesFootageCases(() => new PushUpDetector());
+        // Looser sensitivities must still reject the same non-push-ups.
+        foreach (var sensitivity in Enum.GetValues<PushUpSensitivity>())
         {
-            var detector = new PushUpDetector();
+            DetectorHandlesFootageCases(() => PushUpDetector.Create(sensitivity));
+        }
+    }
+
+    private static void DetectorHandlesFootageCases(Func<PushUpDetector> create)
+    {
+        int Count(IEnumerable<(Pose Pose, int Frames)> script)
+        {
+            var detector = create();
             var count = 0;
             foreach (var (pose, frames) in script)
             {

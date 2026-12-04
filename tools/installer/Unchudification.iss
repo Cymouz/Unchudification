@@ -19,6 +19,8 @@
 #define AppName "Unchudification"
 #define AppExe "Unchudification.exe"
 #define RepoUrl "https://github.com/Cymouz/Unchudification"
+; Held by the running app (a single-instance tray app); see WaitForAppToClose.
+#define AppMutexName "Local\Unchudification-SingleInstance"
 
 [Setup]
 ; Never change AppId: Windows uses it to recognise upgrades and the uninstaller.
@@ -45,8 +47,6 @@ WizardSmallImageFile=wizard-small.bmp,wizard-small-2x.bmp
 WizardStyle=modern
 UninstallDisplayIcon={app}\{#AppExe}
 UninstallDisplayName={#AppName}
-; Ask the running app to close (it is a single-instance tray app).
-AppMutex=Local\Unchudification-SingleInstance
 CloseApplications=yes
 RestartApplications=no
 Compression=lzma2/ultra64
@@ -81,8 +81,56 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "Open {#AppName}"; Flags: nowait postinstall skipifsilent
+; An automatic update (started by the app with /UPDATE=1) starts the new version again,
+; in the tray if that's where it was (/MINIMIZED=1).
+Filename: "{app}\{#AppExe}"; Parameters: "{code:RelaunchArguments}"; Flags: nowait; Check: IsAutomaticUpdate
 
 [Code]
+function IsAutomaticUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
+end;
+
+function RelaunchArguments(Param: String): String;
+begin
+  if ExpandConstant('{param:MINIMIZED|0}') = '1' then
+    Result := '--minimized'
+  else
+    Result := '';
+end;
+
+// Files can't be replaced while the app runs. An automatic update is started by the app
+// just before it exits, so wait for it; otherwise ask the user to quit it.
+function WaitForAppToClose(AllowWait: Boolean): Boolean;
+var
+  Waited: Integer;
+begin
+  Result := True;
+  if AllowWait then
+  begin
+    Waited := 0;
+    while CheckForMutexes('{#AppMutexName}') and (Waited < 30000) do
+    begin
+      Sleep(250);
+      Waited := Waited + 250;
+    end;
+  end;
+  while Result and CheckForMutexes('{#AppMutexName}') do
+    Result := SuppressibleMsgBox(
+      '{#AppName} is running. Quit it from its tray icon (right-click, Exit), then click OK.',
+      mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
+end;
+
+function InitializeSetup(): Boolean;
+begin
+  Result := WaitForAppToClose(IsAutomaticUpdate());
+end;
+
+function InitializeUninstall(): Boolean;
+begin
+  Result := WaitForAppToClose(False);
+end;
+
 // Settings, game profiles and logs live in %LOCALAPPDATA%\Unchudification, outside the app
 // folder. Keep them unless the user says otherwise, so a reinstall picks up where they left off.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);

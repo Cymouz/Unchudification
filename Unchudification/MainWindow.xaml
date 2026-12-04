@@ -359,6 +359,22 @@
                                 <ColumnDefinition Width="Auto"/>
                             </Grid.ColumnDefinitions>
                             <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Push-up sensitivity"/>
+                                <TextBlock Text="{Binding PushUpSensitivityDescription}" Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <ComboBox Grid.Column="1" Width="130" VerticalAlignment="Center"
+                                      ItemsSource="{Binding PushUpSensitivities}"
+                                      SelectedItem="{Binding PushUpSensitivity}"
+                                      AutomationProperties.Name="Push-up sensitivity"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
                                 <TextBlock Text="Calibration"/>
                                 <TextBlock Text="{Binding CalibrationStatus}" Style="{StaticResource CaptionStyle}"/>
                             </StackPanel>
@@ -432,6 +448,44 @@
                             </StackPanel>
                             <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
                                       IsChecked="{Binding CloseToTray}"/>
+                        </Grid>
+                    </Border>
+
+                    <TextBlock Text="Updates" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}" DataContext="{Binding Updates}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="Keep up to date automatically"/>
+                                <TextBlock Text="Downloads new versions from GitHub and installs them while you're not playing"
+                                           Style="{StaticResource CaptionStyle}"/>
+                            </StackPanel>
+                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
+                                      IsChecked="{Binding AutomaticUpdates}"
+                                      AutomationProperties.Name="Keep up to date automatically"/>
+                        </Grid>
+                    </Border>
+                    <Border Style="{StaticResource SettingRowStyle}" DataContext="{Binding Updates}">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center" Margin="0,0,16,0">
+                                <TextBlock Text="{Binding CurrentVersionText}"/>
+                                <TextBlock Text="{Binding Status}" Style="{StaticResource CaptionStyle}" TextWrapping="Wrap"/>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="Get it" Command="{Binding OpenReleasePageCommand}" Margin="0,0,8,0"
+                                        Visibility="{Binding ShowReleasePageLink, Converter={StaticResource BoolToVisibility}}"/>
+                                <Button Content="Install now" Command="{Binding InstallNowCommand}" Margin="0,0,8,0"
+                                        Style="{StaticResource AccentButtonStyle}"
+                                        Visibility="{Binding IsUpdateReady, Converter={StaticResource BoolToVisibility}}"/>
+                                <Button Content="Check now" Command="{Binding CheckNowCommand}"/>
+                            </StackPanel>
                         </Grid>
                     </Border>
 

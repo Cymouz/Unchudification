@@ -12,6 +12,7 @@ static class CalibrationTests
         CalibratorLearnsRange();
         CalibratorRejectsPoorInput();
         CalibrationImprovesDetection();
+        SensitivityLevels();
         CalibrationPersists();
         CalibrationWorkflow().GetAwaiter().GetResult();
         RenderCheck(Environment.GetEnvironmentVariable("UNCHUD_CALIBRATION_PNG"));
@@ -151,6 +152,78 @@ static class CalibrationTests
         Check(calibratedReps == 3, $"Calibrated thresholds should count all three push-ups (got {calibratedReps}).");
     }
 
+    /// <summary>
+    /// Field report: after calibrating slowly (elbow 80°–175°), quicker in-game push-ups that
+    /// didn't go as deep were often missed. Normal and Relaxed should count them; Strict keeps
+    /// the old full-range rule.
+    /// </summary>
+    private static void SensitivityLevels()
+    {
+        var calibration = new PushUpCalibration
+        {
+            UpAngle = 146, DownAngle = 108, ObservedTopAngle = 175, ObservedBottomAngle = 80,
+            Repetitions = 3, CalibratedAt = DateTimeOffset.UtcNow
+        };
+
+        int Count(PushUpSensitivity sensitivity, double top, double bottom, int stepsPerRep)
+        {
+            var detector = PushUpDetector.Create(sensitivity, calibration);
+            return QuickCycles(top, bottom, 5, stepsPerRep).Count(angle => detector.Process(ArmAt(angle)).RepetitionCompleted);
+        }
+
+        // Quick (about half a second down and up at 15 frames a second) and a bit shallower.
+        var strict = Count(PushUpSensitivity.Strict, 160, 100, 8);
+        var normal = Count(PushUpSensitivity.Normal, 160, 100, 8);
+        var relaxed = Count(PushUpSensitivity.Relaxed, 160, 100, 8);
+        Console.WriteLine($"  Quick shallower push-ups (100°–160°), 5 done: strict {strict}, normal {normal}, relaxed {relaxed}.");
+        Check(strict < 5, "Strict should keep requiring the full calibrated range.");
+        Check(normal == 5, $"Normal should count quick, slightly shallow push-ups (counted {normal} of 5).");
+        Check(relaxed == 5, $"Relaxed should count quick, slightly shallow push-ups (counted {relaxed} of 5).");
+
+        // Clearly shallower ones (a third of the way down from the top).
+        var shallowNormal = Count(PushUpSensitivity.Normal, 150, 112, 10);
+        var shallowRelaxed = Count(PushUpSensitivity.Relaxed, 150, 112, 10);
+        Console.WriteLine($"  Shallow push-ups (112°–150°), 5 done: normal {shallowNormal}, relaxed {shallowRelaxed}.");
+        Check(shallowRelaxed == 5, $"Relaxed should count shallow push-ups (counted {shallowRelaxed} of 5).");
+
+        // A small wobble at the top is never a push-up.
+        foreach (var sensitivity in Enum.GetValues<PushUpSensitivity>())
+        {
+            Check(Count(sensitivity, 175, 150, 8) == 0, $"{sensitivity}: a small dip at the top must not count.");
+        }
+
+        // Without calibration each level still has sensible defaults, looser as it goes.
+        var levels = Enum.GetValues<PushUpSensitivity>().Select(level => PushUpDetector.Create(level)).ToArray();
+        Check(levels[0].UpAngle >= levels[1].UpAngle && levels[1].UpAngle >= levels[2].UpAngle &&
+              levels[0].DownAngle <= levels[1].DownAngle && levels[1].DownAngle <= levels[2].DownAngle &&
+              levels.All(level => level.UpAngle - level.DownAngle >= PushUpCalibrator.MinimumThresholdGap),
+            "Default thresholds should loosen from Strict to Relaxed and keep a gap.");
+        Check(PushUpDetector.Create(PushUpSensitivity.Strict, calibration) is { UpAngle: 146, DownAngle: 108 },
+            "Strict with a calibration should match the saved thresholds.");
+    }
+
+    private static IEnumerable<double> QuickCycles(double top, double bottom, int cycles, int steps)
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            yield return top;
+        }
+
+        for (var cycle = 0; cycle < cycles; cycle++)
+        {
+            for (var step = 1; step <= steps; step++)
+            {
+                var phase = step / (double)steps * 2 * Math.PI;
+                yield return bottom + ((top - bottom) * (Math.Cos(phase) + 1) / 2);
+            }
+        }
+
+        for (var i = 0; i < 3; i++)
+        {
+            yield return top;
+        }
+    }
+
     private static void CalibrationPersists()
     {
         var directory = Path.Combine(Path.GetTempPath(), "unchud-tests-" + Guid.NewGuid().ToString("N"));
@@ -169,6 +242,13 @@ static class CalibrationTests
 
             store.Save(new AppSettings { PushUpCalibration = new PushUpCalibration { UpAngle = 300, DownAngle = 10 } });
             Check(store.Load().PushUpCalibration is null, "An invalid saved calibration should be ignored.");
+
+            Check(store.Load().PushUpSensitivity == PushUpSensitivity.Normal, "Sensitivity should default to Normal.");
+            store.Save(new AppSettings { PushUpSensitivity = PushUpSensitivity.Relaxed });
+            Check(File.ReadAllText(path).Contains("\"Relaxed\"") && store.Load().PushUpSensitivity == PushUpSensitivity.Relaxed,
+                "Sensitivity should be saved by name.");
+            File.WriteAllText(path, "{\"PushUpSensitivity\": 42}");
+            Check(store.Load().PushUpSensitivity == PushUpSensitivity.Normal, "An unknown sensitivity should fall back to Normal.");
         }
         finally
         {

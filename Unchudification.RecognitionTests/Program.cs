@@ -19,6 +19,16 @@ if (args is ["--audio-probe", var wavPath, ..])
     return await AudioProbe.RunAsync(wavPath, args.Length > 2 ? int.Parse(args[2]) : 0);
 }
 
+if (args is ["--quick"])
+{
+    // Push-up and update checks only, for fast iteration.
+    PoseTests.Run();
+    CalibrationTests.Run();
+    UpdateTests.Run();
+    Console.WriteLine("Quick checks passed.");
+    return 0;
+}
+
 if (args is ["--usability"])
 {
     // Quick run of the UI checks only (set UNCHUD_MAIN_PNG to a folder to save screenshots).
@@ -447,7 +457,9 @@ PoseTests.Run();
 Console.WriteLine("Push-up detector, pose session lifecycle, and MoveNet model checks passed.");
 
 CalibrationTests.Run();
-Console.WriteLine("Push-up calibration, calibrated detection, persistence, and calibration workflow checks passed.");
+Console.WriteLine("Push-up calibration, calibrated detection, sensitivity levels, persistence, and calibration workflow checks passed.");
+
+UpdateTests.Run();
 
 SoundTests.Run();
 Console.WriteLine("Sound files, overrides, detector events, and overlay/calibration sound cue checks passed.");
