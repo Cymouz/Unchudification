@@ -14,6 +14,13 @@ public sealed class GameRecognitionCoordinator
     private readonly IScreenCaptureService _screenCapture;
     private readonly Dictionary<string, IGameRecognitionStrategy> _strategies;
     private readonly Dictionary<int, DateTimeOffset> _lastCaptureByProcess = new();
+    private readonly HashSet<int> _awaitingConfirmation = new();
+
+    /// <summary>
+    /// Gap before the screenshot that confirms a match. Short, so a death counts within a
+    /// fraction of a second of being seen; it costs one extra capture only when something matched.
+    /// </summary>
+    public static readonly TimeSpan ConfirmationDelay = TimeSpan.FromMilliseconds(300);
     private readonly Dictionary<(int ProcessId, string EventId), EventConfirmationState> _confirmationStates = new();
 
     public GameRecognitionCoordinator(
@@ -64,8 +71,7 @@ public sealed class GameRecognitionCoordinator
         }
 
         if (_lastCaptureByProcess.TryGetValue(processId, out var previousCapture) &&
-            timestamp - previousCapture <
-            TimeSpan.FromMilliseconds(recognition.Capture.MinimumIntervalMilliseconds))
+            timestamp - previousCapture < RequiredGap(processId, recognition.Capture.MinimumIntervalMilliseconds))
         {
             return Skipped("The capture interval has not elapsed.");
         }
@@ -75,13 +81,40 @@ public sealed class GameRecognitionCoordinator
         var captureDuration = Stopwatch.GetElapsedTime(captureStart);
         _lastCaptureByProcess[processId] = timestamp;
 
-        return EvaluateCapturedFrame(
+        var result = EvaluateCapturedFrame(
             profile,
             processId,
             frame,
             timestamp,
             cancellationToken,
             captureDuration);
+        if (result.AwaitsConfirmation)
+        {
+            _awaitingConfirmation.Add(processId);
+        }
+        else
+        {
+            _awaitingConfirmation.Remove(processId);
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// Time that must pass since the last screenshot. The background timer ticks at exactly the
+    /// interval, but its ticks can arrive a few milliseconds early; without some slack every
+    /// early tick was skipped and the real interval became nearly double the setting.
+    /// </summary>
+    private TimeSpan RequiredGap(int processId, int intervalMilliseconds)
+    {
+        var interval = TimeSpan.FromMilliseconds(intervalMilliseconds);
+        if (_awaitingConfirmation.Contains(processId))
+        {
+            return interval < ConfirmationDelay ? interval : ConfirmationDelay;
+        }
+
+        var slack = TimeSpan.FromMilliseconds(Math.Min(intervalMilliseconds / 4.0, 250));
+        return interval - slack;
     }
 
     public RecognitionRunResult EvaluateFrame(
@@ -118,6 +151,7 @@ public sealed class GameRecognitionCoordinator
     public void ForgetProcess(int processId)
     {
         _lastCaptureByProcess.Remove(processId);
+        _awaitingConfirmation.Remove(processId);
         foreach (var key in _confirmationStates.Keys
                      .Where(key => key.ProcessId == processId)
                      .ToArray())

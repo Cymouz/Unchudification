@@ -14,6 +14,28 @@ public partial class ProfileEditorView : UserControl
     public ProfileEditorView()
     {
         InitializeComponent();
+        DataContextChanged += (_, e) =>
+        {
+            if (e.OldValue is ProfileEditorViewModel old)
+            {
+                old.ConfirmSaveBeforeSwitch = null;
+            }
+
+            if (e.NewValue is ProfileEditorViewModel viewModel)
+            {
+                viewModel.ConfirmSaveBeforeSwitch = AskToSave;
+            }
+        };
+    }
+
+    private bool AskToSave(string gameName)
+    {
+        var message = $"Save your changes to {gameName}'s detection before switching?\n\nNo puts back the last saved version.";
+        var owner = Window.GetWindow(this);
+        var answer = owner is null
+            ? MessageBox.Show(message, "Unsaved changes", MessageBoxButton.YesNo, MessageBoxImage.Question)
+            : MessageBox.Show(owner, message, "Unsaved changes", MessageBoxButton.YesNo, MessageBoxImage.Question);
+        return answer == MessageBoxResult.Yes;
     }
 
     private void SelectionCanvas_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -63,7 +85,8 @@ public partial class ProfileEditorView : UserControl
         var width = DragRectangle.Width;
         var height = DragRectangle.Height;
 
-        if (viewModel.FrameWidth <= 0 || viewModel.FrameHeight <= 0)
+        // A click without dragging just selects nothing; it isn't a tiny area.
+        if (viewModel.FrameWidth <= 0 || viewModel.FrameHeight <= 0 || (width < 3 && height < 3))
         {
             return;
         }

@@ -96,7 +96,7 @@
                                Foreground="#F2F2F2" FontWeight="SemiBold"
                                Margin="4,2,4,6"/>
                     <TextBlock Grid.Row="1" Grid.RowSpan="3"
-                               Text="Click Capture death screen while the game shows it. To edit by hand, drag over the image to mark an area."
+                               Text="Click Capture death screen while the game shows it. Screen areas can be drawn once a screenshot is shown."
                                Foreground="#ABABAB" TextWrapping="Wrap" TextAlignment="Center"
                                MaxWidth="420" Margin="16,0"
                                HorizontalAlignment="Center" VerticalAlignment="Center">
@@ -193,7 +193,17 @@
             <ScrollViewer Grid.Column="2" VerticalScrollBarVisibility="Auto"
                           HorizontalScrollBarVisibility="Disabled">
                 <StackPanel>
+                    <!-- Only for making a profile; once one exists it is edited below. -->
                     <GroupBox Header="Setup" Foreground="#F2F2F2" Padding="8">
+                        <GroupBox.Style>
+                            <Style TargetType="{x:Type GroupBox}" BasedOn="{StaticResource {x:Type GroupBox}}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding HasRecognitionProfile}" Value="True">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </GroupBox.Style>
                         <StackPanel>
                             <TextBlock Text="Capture both so the app can tell them apart."
                                        TextWrapping="Wrap" Foreground="#ABABAB"/>
@@ -306,6 +316,8 @@
                                           ToolTip="What the new area looks for. Color is fastest; Image match compares a reference picture; Text reads words with Windows OCR."/>
                                 <Button Content="Add area" Command="{Binding AddRuleCommand}" Margin="0,0,6,6"/>
                                 <Button Content="Draw new area" Command="{Binding PrepareNewRegionCommand}" Margin="0,0,6,6"/>
+                                <Button Content="Redraw selected" Command="{Binding RedrawAreaCommand}" Margin="0,0,6,6"
+                                        ToolTip="Then drag a new box on the screenshot to move the selected area."/>
                                 <Button Content="Delete selected" Command="{Binding RemoveRuleCommand}" Margin="0,0,6,6"/>
                             </WrapPanel>
                         </StackPanel>
@@ -340,8 +352,9 @@
                                     <CheckBox Content="Only capture while the game is foreground"
                                               IsChecked="{Binding ForegroundWindowOnly}"/>
                                     <DockPanel Margin="0,5,0,0">
-                                        <TextBlock Text="Minimum capture interval (ms)" Width="190"
-                                                   Foreground="#ABABAB" VerticalAlignment="Center"/>
+                                        <TextBlock Text="Capture interval (ms)" Width="190"
+                                                   Foreground="#ABABAB" VerticalAlignment="Center"
+                                                   ToolTip="Time between screenshots while the game is in front (default 2000). Lower notices deaths sooner but uses more CPU. A match is always confirmed 0.3 s later."/>
                                         <TextBox Text="{Binding CaptureIntervalMilliseconds, UpdateSourceTrigger=LostFocus}"/>
                                     </DockPanel>
                                     <DockPanel Margin="0,4,0,0">

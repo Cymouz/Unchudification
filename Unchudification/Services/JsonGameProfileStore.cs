@@ -41,7 +41,16 @@ public sealed class JsonGameProfileStore : IGameProfileStore
         try
         {
             using var stream = File.OpenRead(_filePath);
-            return JsonSerializer.Deserialize<List<GameProfile>>(stream) ?? new List<GameProfile>();
+            var profiles = JsonSerializer.Deserialize<List<GameProfile>>(stream) ?? new List<GameProfile>();
+            foreach (var capture in profiles.Select(profile => profile.Recognition?.Capture))
+            {
+                if (capture?.MinimumIntervalMilliseconds == RecognitionCaptureOptions.LegacyDefaultIntervalMilliseconds)
+                {
+                    capture.MinimumIntervalMilliseconds = RecognitionCaptureOptions.DefaultIntervalMilliseconds;
+                }
+            }
+
+            return profiles;
         }
         catch (JsonException exception)
         {

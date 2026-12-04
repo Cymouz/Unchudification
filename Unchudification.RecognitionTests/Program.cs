@@ -19,6 +19,13 @@ if (args is ["--audio-probe", var wavPath, ..])
     return await AudioProbe.RunAsync(wavPath, args.Length > 2 ? int.Parse(args[2]) : 0);
 }
 
+if (args is ["--latency"])
+{
+    var (average, worst, rate) = ChallengeTests.MeasureDetectionLatency();
+    Console.WriteLine($"Detection latency: average {average:F0} ms, worst {worst:F0} ms; idle captures {rate:F2}/s");
+    return 0;
+}
+
 if (args is ["--quick"])
 {
     // Push-up and update checks only, for fast iteration.
@@ -234,7 +241,8 @@ var cooldownElapsed = coordinator.EvaluateFrame(
     profile, 42, redBanner, timestamp.AddMilliseconds(2000));
 Assert(cooldownElapsed.Events.Single().EventDetected, "A rearmed event should fire after cooldown.");
 
-var captureService = new CountingScreenCaptureService(redBanner);
+// A screen without a match: the next capture waits for the interval (a match is followed up sooner).
+var captureService = new CountingScreenCaptureService(clearBanner);
 var captureCoordinator = new GameRecognitionCoordinator(
     captureService,
     RecognitionStrategies.CreateDefault());
@@ -332,12 +340,13 @@ Assert(persistedEditorProfile.Recognition!.Events.Single().Rules.Count == 1,
     "Saved recognition rules should survive JSON persistence.");
 
 editor.SelectedRule = editor.Rules.Single();
+editor.RedrawAreaCommand.Execute(null);
 editor.ApplyRegionSelection(0.1, 0.1, 0.5, 0.5);
 var editedRule = editorProfile.Recognition!.Events.Single().Rules.Single();
 Assert(
     editorProfile.Recognition.DisplayModes[0].Regions[editedRule.RegionId]
         .ToPixelRegion(80, 80) == new PixelRegion(8, 8, 40, 40),
-    "Dragging a selected rule should update its existing region.");
+    "Redraw selected, then dragging, should update the existing region.");
 editor.PrepareNewRegionCommand.Execute(null);
 editor.ApplyRegionSelection(0.7, 0.7, 0.2, 0.2);
 editor.AddRuleCommand.Execute(null);

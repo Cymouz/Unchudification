@@ -354,6 +354,44 @@
                         </Grid>
                     </Border>
 
+                    <TextBlock Text="Push-ups per death" Style="{StaticResource SectionTitleStyle}"/>
+                    <Border Style="{StaticResource SettingRowStyle}"
+                            Visibility="{Binding ShowGettingStarted, Converter={StaticResource BoolToVisibility}}">
+                        <TextBlock Text="Add a game on the Games page, then set its push-ups here."
+                                   Foreground="{StaticResource MutedBrush}"/>
+                    </Border>
+                    <ItemsControl ItemsSource="{Binding Profiles}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource SettingRowStyle}">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Text="{Binding Name}" VerticalAlignment="Center"
+                                                   TextTrimming="CharacterEllipsis" Margin="0,0,16,0"/>
+                                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                            <Button Content="&#xE738;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                    Width="36" Padding="0,6"
+                                                    Command="{Binding DataContext.FewerPushUpsCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                    CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="Fewer push-ups" ToolTip="Fewer"/>
+                                            <TextBox Text="{Binding PushUpTarget, UpdateSourceTrigger=LostFocus}" Width="56"
+                                                     HorizontalContentAlignment="Center" Margin="6,0"
+                                                     AutomationProperties.Name="{Binding Name, StringFormat=Push-ups for {0}}"/>
+                                            <Button Content="&#xE710;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
+                                                    Width="36" Padding="0,6"
+                                                    Command="{Binding DataContext.MorePushUpsCommand, RelativeSource={RelativeSource AncestorType={x:Type ItemsControl}}}"
+                                                    CommandParameter="{Binding}"
+                                                    AutomationProperties.Name="More push-ups" ToolTip="More"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
                     <TextBlock Text="Camera" Style="{StaticResource SectionTitleStyle}"/>
                     <Border Style="{StaticResource SettingRowStyle}">
                         <Grid>

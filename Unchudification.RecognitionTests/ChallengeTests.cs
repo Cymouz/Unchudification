@@ -14,6 +14,7 @@ static class ChallengeTests
         ChallengeManagerChecks();
         OverlayViewModelChecks();
         BackgroundMonitorChecks();
+        DetectionIsQuickAndOnSchedule();
         BackgroundMonitorSoak();
         BackgroundMonitorWarnsAboutBlankCaptures();
         ProfileStoreChecks();
@@ -381,6 +382,15 @@ static class ChallengeTests
             Check(saved == 1 && store.Load().Single().PushUpTarget == 15, "Profiles should round-trip.");
             Check(!File.Exists(path + ".tmp"), "Atomic save should not leave a temporary file.");
 
+            var legacy = new GameProfile { Name = "Old", Recognition = new RecognitionProfile() };
+            legacy.Recognition.Capture.MinimumIntervalMilliseconds = RecognitionCaptureOptions.LegacyDefaultIntervalMilliseconds;
+            var custom = new GameProfile { Name = "Custom", Recognition = new RecognitionProfile() };
+            custom.Recognition.Capture.MinimumIntervalMilliseconds = 700;
+            store.Save(new[] { legacy, custom });
+            var intervals = store.Load().Select(profile => profile.Recognition!.Capture.MinimumIntervalMilliseconds).ToArray();
+            Check(intervals.SequenceEqual(new[] { RecognitionCaptureOptions.DefaultIntervalMilliseconds, 700 }),
+                "The old 1.2 s default should load as the new default; other intervals are kept.");
+
             File.WriteAllText(path, "{ not json");
             Check(store.Load().Count == 0 && store.LastLoadWarning is not null,
                 "A corrupt profile file should load as empty with a warning.");
@@ -413,6 +423,94 @@ static class ChallengeTests
                 Directory.Delete(directory, recursive: true);
             }
         }
+    }
+
+    /// <summary>
+    /// Real timer, default profile settings (what automatic setup makes): how long from a death
+    /// screen appearing until the challenge is raised, and how many screenshots that costs.
+    /// Returns (average ms, worst ms, captures per second while nothing happens).
+    /// </summary>
+    public static (double Average, double Worst, double IdleRate) MeasureDetectionLatency(int deaths = 6)
+    {
+        var red = Frame(red: true);
+        var normal = Frame(red: false);
+        var dead = 0;
+        var captures = 0;
+        var capture = new FuncCapture(() => { Interlocked.Increment(ref captures); return Volatile.Read(ref dead) == 1 ? red : normal; });
+        var profile = MonitorProfile();
+        profile.Recognition!.Capture.MinimumIntervalMilliseconds = new RecognitionCaptureOptions().MinimumIntervalMilliseconds;
+        profile.Recognition.Events[0].Confirmation = new RecognitionConfirmationOptions { CooldownMilliseconds = 1000 };
+        using var detected = new AutoResetEvent(false);
+        using var monitor = new BackgroundRecognitionMonitor(
+            new GameRecognitionCoordinator(capture, RecognitionStrategies.CreateDefault()), new FixedWindowResolver());
+        monitor.GameEventDetected += (_, _) => detected.Set();
+        monitor.SetGames(new[] { new MonitoredGame(profile, 7) });
+
+        var random = new Random(5);
+        var latencies = new List<double>();
+        var idleWatch = System.Diagnostics.Stopwatch.StartNew();
+        var idleCaptures = 0;
+        for (var i = 0; i < deaths; i++)
+        {
+            var before = Volatile.Read(ref captures);
+            var wait = 3000 + random.Next(2000); // older matches leave the 4 s confirmation window
+            Thread.Sleep(wait);
+            idleCaptures += Volatile.Read(ref captures) - before;
+            var watch = System.Diagnostics.Stopwatch.StartNew();
+            Volatile.Write(ref dead, 1);
+            if (!detected.WaitOne(10000))
+            {
+                throw new InvalidOperationException("A death screen was not detected within 10 seconds.");
+            }
+
+            latencies.Add(watch.Elapsed.TotalMilliseconds);
+            Volatile.Write(ref dead, 0);
+            Thread.Sleep(1300); // past the cooldown and out of the death screen
+        }
+
+        var idleSeconds = idleWatch.Elapsed.TotalSeconds - latencies.Sum() / 1000 - deaths * 1.3;
+        return (latencies.Average(), latencies.Max(), idleCaptures / idleSeconds);
+    }
+
+    /// <summary>
+    /// A tick a little early still captures (it used to be skipped, nearly doubling the real
+    /// interval), and a first match is confirmed by a screenshot a fraction of a second later.
+    /// </summary>
+    private static void DetectionIsQuickAndOnSchedule()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var dead = false;
+        var red = Frame(red: true);
+        var normal = Frame(red: false);
+        var captures = 0;
+        var capture = new FuncCapture(() => { captures++; return dead ? red : normal; });
+        var profile = MonitorProfile();
+        profile.Recognition!.Capture.MinimumIntervalMilliseconds = RecognitionCaptureOptions.DefaultIntervalMilliseconds;
+        using var monitor = new BackgroundRecognitionMonitor(
+            new GameRecognitionCoordinator(capture, RecognitionStrategies.CreateDefault()), new FixedWindowResolver(), () => now, useTimer: false);
+        var detections = 0;
+        monitor.GameEventDetected += (_, _) => detections++;
+        monitor.SetGames(new[] { new MonitoredGame(profile, 9) });
+
+        monitor.RunOnce();
+        now = now.AddMilliseconds(1990);
+        monitor.RunOnce();
+        Check(captures == 2, "A timer tick that arrives a few milliseconds early should still capture.");
+        now = now.AddMilliseconds(300);
+        monitor.RunOnce();
+        Check(captures == 2, "Without a match, screenshots should stay at the capture interval.");
+
+        now = now.AddMilliseconds(1700);
+        dead = true;
+        monitor.RunOnce();
+        Check(captures == 3 && detections == 0, "One matching screenshot should not count yet.");
+        now = now.Add(GameRecognitionCoordinator.ConfirmationDelay);
+        monitor.RunOnce();
+        Check(captures == 4 && detections == 1,
+            "The confirming screenshot should be taken right after a match, not a full interval later.");
+        now = now.Add(GameRecognitionCoordinator.ConfirmationDelay);
+        monitor.RunOnce();
+        Check(captures == 4, "Once confirmed, screenshots go back to the normal interval.");
     }
 
     private static GameProfile MonitorProfile()

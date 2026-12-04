@@ -302,6 +302,15 @@ public sealed class BackgroundRecognitionMonitor : IDisposable
             ReportStatus($"Watching {game.Profile.Name} for events.");
         }
 
+        if (result.AwaitsConfirmation)
+        {
+            // Take the confirming screenshot soon rather than a whole interval later.
+            lock (_gate)
+            {
+                _timer?.Change(GameRecognitionCoordinator.ConfirmationDelay, _tickInterval);
+            }
+        }
+
         foreach (var detected in result.Events.Where(item => item.EventDetected))
         {
             GameEventDetected?.Invoke(

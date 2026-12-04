@@ -218,6 +218,7 @@ static class StrategyTests
               !new TemplateMatchRecognitionStrategy().Evaluate(profile, image, TextRegion, gameplay).IsPositive,
             "The editor's reference picture should match the captured screen only.");
         var original = image.TemplateData;
+        editor.RedrawAreaCommand.Execute(null);
         editor.ApplyRegionSelection(0.1, 0.1, 0.3, 0.2);
         Check(image.TemplateData != original, "Redrawing an image area should retake its reference picture.");
         editor.MinimumSimilarity = 0.9;

@@ -16,8 +16,8 @@ update check, which asks GitHub once a day whether there is a newer release.
   a grace period between challenges.
 - **Webcam verification**: MoveNet pose estimation (ONNX Runtime, CPU) counts push-ups from your
   elbow angle, with a per-user calibration. The camera is on only during a challenge or calibration.
-- **Low overhead**: nothing is captured unless a configured game is running and in the foreground;
-  idle CPU use is around 0.01%.
+- **Low overhead**: nothing is captured unless a configured game is running and in the foreground,
+  and screenshots are taken only every couple of seconds while it is.
 - **Stays out of the way**: runs from the notification area (tray), can start with Windows, and
   closing the window keeps it watching (Exit from the tray icon quits).
 

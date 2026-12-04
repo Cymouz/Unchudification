@@ -85,6 +85,12 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
         AddGameCommand = new RelayCommand(AddGame, CanAddGame);
         RemoveGameCommand = new RelayCommand(RemoveGame, () => SelectedProfile is not null);
         SaveProfilesCommand = new RelayCommand(SaveProfiles);
+        MorePushUpsCommand = new RelayCommand(
+            parameter => { if (parameter is GameProfile game) game.PushUpTarget++; },
+            parameter => parameter is GameProfile { PushUpTarget: < ChallengeManager.MaximumTarget });
+        FewerPushUpsCommand = new RelayCommand(
+            parameter => { if (parameter is GameProfile game) game.PushUpTarget--; },
+            parameter => parameter is GameProfile { PushUpTarget: > ChallengeManager.MinimumTarget });
 
         _gameMonitor.GameProcessChanged += HandleGameProcessChanged;
         _gameMonitor.MonitoringError += HandleMonitoringError;
@@ -111,6 +117,9 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
     public RelayCommand AddGameCommand { get; }
     public RelayCommand RemoveGameCommand { get; }
     public RelayCommand SaveProfilesCommand { get; }
+    /// <summary>Settings: one more / one fewer push-up per death for the game passed as parameter.</summary>
+    public RelayCommand MorePushUpsCommand { get; }
+    public RelayCommand FewerPushUpsCommand { get; }
     public RelayCommand TestChallengeCommand { get; }
     public RelayCommand CalibrateCommand { get; }
     public RelayCommand TestSoundCommand { get; }
@@ -633,6 +642,14 @@ public sealed class MainViewModel : ViewModelBase, IDisposable
 
     private void HandleProfilePropertyChanged(object? sender, PropertyChangedEventArgs eventArgs)
     {
+        if (eventArgs.PropertyName == nameof(GameProfile.PushUpTarget) && !_isLoadingProfiles)
+        {
+            // Changed in Settings or the Games list: keep it right away.
+            SaveProfiles();
+            MorePushUpsCommand.RaiseCanExecuteChanged();
+            FewerPushUpsCommand.RaiseCanExecuteChanged();
+        }
+
         if (eventArgs.PropertyName == nameof(GameProfile.IsEnabled))
         {
             UpdateMonitoredProfiles();

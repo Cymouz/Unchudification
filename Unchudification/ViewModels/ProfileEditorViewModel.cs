@@ -45,7 +45,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     private string? _selectedEventName;
     private bool _selectedEventEnabled;
     private bool _requireAllRules;
-    private int _captureIntervalMilliseconds = 1200;
+    private int _captureIntervalMilliseconds = RecognitionCaptureOptions.DefaultIntervalMilliseconds;
     private bool _foregroundWindowOnly = true;
     private double _minimumAspectRatio = 1;
     private double _maximumAspectRatio = 3;
@@ -66,6 +66,8 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     private string _ruleName = "Color region";
     private string _overallResult = string.Empty;
     private bool _updatingSelection;
+    private bool _redrawSelectedArea;
+    private string? _savedRecognitionJson;
 
     public ProfileEditorViewModel(
         ObservableCollection<GameProfile> profiles,
@@ -96,10 +98,13 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                   (SelectedProfile.Recognition?.Events.Count ?? 0) < 32);
         RemoveEventCommand = new RelayCommand(RemoveEvent, () => SelectedEvent is not null);
         AddRuleCommand = new RelayCommand(AddRule, CanAddRule);
-        PrepareNewRegionCommand = new RelayCommand(PrepareNewRegion, () => SelectedEvent is not null);
+        PrepareNewRegionCommand = new RelayCommand(PrepareNewRegion, () => SelectedEvent is not null && IsFrameCaptured);
+        RedrawAreaCommand = new RelayCommand(RedrawArea, () => SelectedRule is not null && IsFrameCaptured);
         RemoveRuleCommand = new RelayCommand(RemoveRule, () => SelectedRule is not null);
         TestProfileCommand = new RelayCommand(TestProfile, CanTestProfile);
-        SaveProfileCommand = new RelayCommand(SaveProfile, () => SelectedProfile is not null);
+        SaveProfileCommand = new RelayCommand(
+            () => TrySaveProfile(),
+            () => SelectedProfile?.Recognition is not null && HasUnsavedChanges);
         DeleteRecognitionProfileCommand = new RelayCommand(
             DeleteRecognitionProfile,
             () => !_isCreatingProfile && SelectedProfile?.Recognition is not null);
@@ -146,6 +151,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     public RelayCommand RemoveEventCommand { get; }
     public RelayCommand AddRuleCommand { get; }
     public RelayCommand PrepareNewRegionCommand { get; }
+    public RelayCommand RedrawAreaCommand { get; }
     public RelayCommand RemoveRuleCommand { get; }
     public RelayCommand TestProfileCommand { get; }
     public RelayCommand SaveProfileCommand { get; }
@@ -154,15 +160,25 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     public RelayCommand RemoveDisplayModeCommand { get; }
     public RelayCommand SelectExistingRuleCommand { get; }
 
+    /// <summary>
+    /// Asked when leaving a game with unsaved edits; gets the game's name and returns true to
+    /// save them. Without it (or when it returns false) the edits are discarded.
+    /// </summary>
+    public Func<string, bool>? ConfirmSaveBeforeSwitch { get; set; }
+
     public GameProfile? SelectedProfile
     {
         get => _selectedProfile;
         set
         {
-            if (!SetValue(ref _selectedProfile, value))
+            if (ReferenceEquals(_selectedProfile, value))
             {
                 return;
             }
+
+            var leaveNote = LeaveProfile(_selectedProfile);
+            _selectedProfile = value;
+            RaisePropertyChanged();
 
             _capturedFrame = null;
             _eventSampleFrame = null;
@@ -188,6 +204,8 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             _selectedRule = null;
             _selectedDisplayMode = null;
             _hasUnsavedChanges = false;
+            _redrawSelectedArea = false;
+            _savedRecognitionJson = Snapshot(value?.Recognition);
             _isTestCurrent = false;
             OverallResult = string.Empty;
             Timing = string.Empty;
@@ -231,6 +249,10 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                     : savedSample is not null
                         ? "Showing the death screen this profile was made from. Select an area to see what it checks."
                         : "This game already has a profile. Edit it below; automatic setup will not replace it.";
+            if (leaveNote is not null)
+            {
+                Status = $"{leaveNote} {Status}";
+            }
 
             RefreshCommands();
         }
@@ -299,6 +321,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 return;
             }
 
+            _redrawSelectedArea = false;
             _ruleName = value?.Model.RegionId ?? "Color region";
             _hueMinimum = value?.Model.HueMinimum ?? 0;
             _hueMaximum = value?.Model.HueMaximum ?? 360;
@@ -333,7 +356,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             {
                 SelectedEvent.Model.Name = value ?? string.Empty;
                 SelectedEvent.RefreshName();
-                MarkChanged("Event settings changed. Test results are stale.");
+                MarkChanged("Recognition settings changed. Test again to check it.");
             }
         }
     }
@@ -346,7 +369,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             if (SetValue(ref _selectedEventEnabled, value) && SelectedEvent is not null)
             {
                 SelectedEvent.Model.Enabled = value;
-                MarkChanged("Event settings changed. Test results are stale.");
+                MarkChanged("Recognition settings changed. Test again to check it.");
             }
         }
     }
@@ -359,7 +382,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
             if (SetValue(ref _requireAllRules, value) && SelectedEvent is not null)
             {
                 SelectedEvent.Model.RequireAllRules = value;
-                MarkChanged("Event settings changed. Test results are stale.");
+                MarkChanged("Recognition settings changed. Test again to check it.");
             }
         }
     }
@@ -497,7 +520,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                         _ruleName = previousId;
                         RaisePropertyChanged(nameof(RuleName));
                         Status = $"A region named '{normalizedName}' already exists.";
-                        MarkChanged("Rule region name changed. Test results are stale.");
+                        MarkChanged("Area renamed. Save edits to keep this change.");
                         return;
                     }
 
@@ -507,7 +530,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                     RefreshRegionOverlays();
                 }
 
-                MarkChanged("Rule region name changed. Test results are stale.");
+                MarkChanged("Area renamed. Save edits to keep this change.");
             }
         }
     }
@@ -625,7 +648,13 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     public bool HasUnsavedChanges
     {
         get => _hasUnsavedChanges;
-        private set => SetProperty(ref _hasUnsavedChanges, value);
+        private set
+        {
+            if (SetValue(ref _hasUnsavedChanges, value))
+            {
+                SaveProfileCommand.RaiseCanExecuteChanged();
+            }
+        }
     }
 
     public bool HasRecognitionProfile => SelectedProfile?.Recognition is not null;
@@ -672,8 +701,9 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         };
         region.Validate();
 
-        if (SelectedRule is not null && SelectedDisplayMode is not null)
+        if (SelectedRule is not null && SelectedDisplayMode is not null && _redrawSelectedArea)
         {
+            _redrawSelectedArea = false;
             SelectedDisplayMode.Regions[SelectedRule.Model.RegionId] = region;
             _pendingRegion = null;
             var retaken = RetakeTemplates(SelectedRule.Model.RegionId, region);
@@ -684,11 +714,17 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         }
         else
         {
+            // Dragging never moves an existing area by accident: that needs Redraw selected first.
+            // A plain drag marks a new area instead.
+            SelectedRule = null;
             _pendingRegion = region;
-            Status = $"Region selected ({pixelWidth} × {pixelHeight} pixels). Choose what to look for and click Add area.";
+            RefreshRegionOverlays();
+            RefreshCommands();
+            Status = $"New area marked ({pixelWidth:F0} × {pixelHeight:F0} pixels). Choose what it looks for and click Add area.";
+            return;
         }
 
-        MarkChanged("Region changed. Test results are stale.");
+        MarkChanged(Status);
         RefreshRegionOverlays();
         RefreshCommands();
     }
@@ -916,6 +952,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 EventResults.Add(new RecognitionEventDiagnosticViewModel(result));
             }
 
+            _savedRecognitionJson = Snapshot(generated);
             HasUnsavedChanges = false;
             IsTestCurrent = true;
             RaisePropertyChanged(nameof(HasRecognitionProfile));
@@ -1037,20 +1074,20 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         }
     }
 
-    private void SaveProfile()
+    private bool TrySaveProfile()
     {
         try
         {
             if (SelectedProfile?.Recognition is null)
             {
                 Status = "Add a recognition and at least one screen area before saving.";
-                return;
+                return false;
             }
 
             if (SelectedRule is not null && string.IsNullOrWhiteSpace(NormalizeRegionId(RuleName)))
             {
-                Status = "Give the selected region a short label before saving.";
-                return;
+                Status = "Give the selected area a short label before saving.";
+                return false;
             }
 
             RecognitionProfileValidator.Validate(SelectedProfile.Recognition);
@@ -1061,16 +1098,68 @@ public sealed class ProfileEditorViewModel : ViewModelBase
                 _sampleStore?.Save(SelectedProfile, sample);
             }
 
+            _savedRecognitionJson = Snapshot(SelectedProfile.Recognition);
             HasUnsavedChanges = false;
             RaisePropertyChanged(nameof(HasRecognitionProfile));
             Status = "Recognition profile saved.";
+            return true;
         }
         catch (Exception exception) when (
             exception is InvalidDataException or IOException or
             UnauthorizedAccessException or JsonException)
         {
             Status = $"Profile was not saved: {exception.Message}";
+            return false;
         }
+    }
+
+    /// <summary>
+    /// Called before another game is shown. Unsaved edits live in the profile object itself, so
+    /// leaving them there would let any later save (for example a push-up count change) write
+    /// them without the user choosing to. They are saved or put back to the last saved state.
+    /// Returns a note for the status line, or null if there was nothing to do.
+    /// </summary>
+    private string? LeaveProfile(GameProfile? profile)
+    {
+        if (profile is null || !_hasUnsavedChanges)
+        {
+            return null;
+        }
+
+        var stillListed = Profiles.Contains(profile);
+        if (stillListed && ConfirmSaveBeforeSwitch?.Invoke(profile.Name) == true)
+        {
+            if (TrySaveProfile())
+            {
+                return $"Saved the changes to {profile.Name}.";
+            }
+
+            var problem = Status;
+            profile.Recognition = Restore(_savedRecognitionJson);
+            return $"{profile.Name}'s changes could not be saved ({problem}) and were undone.";
+        }
+
+        profile.Recognition = Restore(_savedRecognitionJson);
+        return stillListed ? $"Discarded the unsaved changes to {profile.Name}." : null;
+    }
+
+    private static string? Snapshot(RecognitionProfile? recognition) =>
+        recognition is null ? null : JsonSerializer.Serialize(recognition);
+
+    private static RecognitionProfile? Restore(string? snapshot)
+    {
+        if (snapshot is null || JsonSerializer.Deserialize<RecognitionProfile>(snapshot) is not { } restored)
+        {
+            return null;
+        }
+
+        foreach (var mode in restored.DisplayModes)
+        {
+            // JSON gives a case-sensitive dictionary; area names are matched ignoring case.
+            mode.Regions = new Dictionary<string, NormalizedRegion>(mode.Regions, StringComparer.OrdinalIgnoreCase);
+        }
+
+        return restored;
     }
 
     private void DeleteRecognitionProfile()
@@ -1094,6 +1183,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         }
 
         _sampleStore?.Delete(SelectedProfile);
+        _savedRecognitionJson = null;
         Events.Clear();
         Rules.Clear();
         DisplayModes.Clear();
@@ -1115,7 +1205,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     {
         if (SelectedProfile?.Recognition?.Events.Count >= 32)
         {
-            Status = "A profile can contain at most 32 events.";
+            Status = "A game can have at most 32 recognitions.";
             return;
         }
 
@@ -1146,7 +1236,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         Events.Remove(SelectedEvent);
         RemoveUnusedRegions(removed.Rules.Select(rule => rule.RegionId));
         SelectedEvent = Events.FirstOrDefault();
-        MarkChanged("Event removed. Test results are stale.");
+        MarkChanged("Recognition removed. Save edits to keep this change.");
     }
 
     private void AddRule()
@@ -1160,7 +1250,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         if (SelectedEvent.Model.Rules.Count >= 8 ||
             SelectedDisplayMode?.Regions.Count >= 64)
         {
-            Status = "This event or display mode has reached its rule/region limit.";
+            Status = "This recognition already has 8 areas, the most it can have.";
             return;
         }
 
@@ -1309,7 +1399,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         Rules.Remove(SelectedRule);
         RemoveUnusedRegions(new[] { regionId });
         SelectedRule = Rules.FirstOrDefault();
-        MarkChanged("Rule removed. Test results are stale.");
+        MarkChanged("Area removed. Save edits to keep this change.");
     }
 
     private void AddDisplayMode()
@@ -1368,7 +1458,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         if (parameter is RecognitionRuleEditorItem rule)
         {
             SelectedRule = rule;
-            Status = $"Selected {rule.Model.RegionId}. Drag on the image to adjust its region.";
+            Status = $"Selected {rule.Model.RegionId}. To move it, click Redraw selected and drag a new box on the screenshot.";
         }
     }
 
@@ -1377,8 +1467,21 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         SelectedRule = null;
         _pendingRegion = null;
         RefreshRegionOverlays();
-        Status = "Drag a new rectangle on the captured frame.";
+        _redrawSelectedArea = false;
+        Status = "Drag a box on the screenshot around what the new area should look at.";
         RefreshCommands();
+    }
+
+    private void RedrawArea()
+    {
+        if (SelectedRule is null)
+        {
+            return;
+        }
+
+        _pendingRegion = null;
+        _redrawSelectedArea = true;
+        Status = $"Drag a new box for {SelectedRule.Model.RegionId} on the screenshot.";
     }
 
     private void EnsureRecognitionProfile()
@@ -1461,7 +1564,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
 
     private void LoadProfileSettings(RecognitionProfile? recognition)
     {
-        _captureIntervalMilliseconds = recognition?.Capture.MinimumIntervalMilliseconds ?? 1200;
+        _captureIntervalMilliseconds = recognition?.Capture.MinimumIntervalMilliseconds ?? RecognitionCaptureOptions.DefaultIntervalMilliseconds;
         _foregroundWindowOnly = recognition?.Capture.ForegroundWindowOnly ?? true;
         RaisePropertyChanged(nameof(CaptureIntervalMilliseconds));
         RaisePropertyChanged(nameof(ForegroundWindowOnly));
@@ -1582,6 +1685,7 @@ public sealed class ProfileEditorViewModel : ViewModelBase
         RemoveEventCommand.RaiseCanExecuteChanged();
         AddRuleCommand.RaiseCanExecuteChanged();
         PrepareNewRegionCommand.RaiseCanExecuteChanged();
+        RedrawAreaCommand.RaiseCanExecuteChanged();
         RemoveRuleCommand.RaiseCanExecuteChanged();
         TestProfileCommand.RaiseCanExecuteChanged();
         SaveProfileCommand.RaiseCanExecuteChanged();
@@ -1677,7 +1781,8 @@ public sealed class ProfileEditorViewModel : ViewModelBase
     {
         get
         {
-            if (SelectedRule is not { } rule)
+            // Without a screenshot there is no highlighted box for the sentence to refer to.
+            if (SelectedRule is not { } rule || _capturedFrame is null)
             {
                 return string.Empty;
             }

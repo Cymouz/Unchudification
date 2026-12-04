@@ -143,8 +143,8 @@ static class UsabilityTests
                         $"The screenshot should use the room it has ({name}: {image.ActualWidth:F0} px wide).");
                     var summary = Descendants(host).OfType<TextBlock>().FirstOrDefault(t => t.Text == editor.SelectedAreaSummary);
                     Check(summary is not null && IsShown(summary), "The selected check's description should show under the screenshot.");
-                    var buttons = Descendants(host).OfType<Button>().Where(b => b.Content is "Add area" or "Draw new area" or "Delete selected").ToArray();
-                    Check(buttons.Length == 3 && buttons.All(b => b.ActualWidth + b.Margin.Left + b.Margin.Right >= b.DesiredSize.Width - 1),
+                    var buttons = Descendants(host).OfType<Button>().Where(b => b.Content is "Add area" or "Draw new area" or "Redraw selected" or "Delete selected").ToArray();
+                    Check(buttons.Length == 4 && buttons.All(b => b.ActualWidth + b.Margin.Left + b.Margin.Right >= b.DesiredSize.Width - 1),
                         "The area buttons should keep their full width instead of being squeezed: " +
                         string.Join(", ", buttons.Select(b => $"{b.Content} {b.ActualWidth:F0}/{b.DesiredSize.Width:F0} shown {IsShown(b)}")));
 
@@ -153,6 +153,7 @@ static class UsabilityTests
             }
 
             Check(textSummary.Contains("reads the text"), "The text check should be described in plain words.");
+            DetectionEditsAreDeliberate(editor, viewModel, store);
         }
         finally
         {
@@ -161,6 +162,79 @@ static class UsabilityTests
                 Directory.Delete(temp, recursive: true);
             }
         }
+    }
+
+    /// <summary>
+    /// Edits on the Detection page only happen on purpose: dragging on the screenshot doesn't move
+    /// an existing area, Save is only offered with changes, and leaving a game with unsaved edits
+    /// either saves them or puts the saved version back (so a later save elsewhere can't sneak them in).
+    /// </summary>
+    private static void DetectionEditsAreDeliberate(ProfileEditorViewModel editor, MainViewModel viewModel, ListStore store)
+    {
+        var hunt = viewModel.Profiles[0];
+        var other = new GameProfile { Name = "Other", ExecutableName = "Other.exe", ExecutablePath = @"D:\Games\Other.exe", PushUpTarget = 10 };
+        viewModel.Profiles.Add(other);
+        editor.SelectedProfile = other;
+        editor.SelectedProfile = hunt;
+        Check(!editor.HasUnsavedChanges && !editor.SaveProfileCommand.CanExecute(null),
+            "Save edits should be unavailable while nothing has changed.");
+
+        var original = hunt.Recognition!.DisplayModes[0].Regions["text-1"];
+        var (x, y, w, h) = (original.X, original.Y, original.Width, original.Height);
+        editor.SelectedRule = editor.Rules[0];
+        editor.ApplyRegionSelection(0.1, 0.1, 0.2, 0.2);
+        var kept = hunt.Recognition.DisplayModes[0].Regions["text-1"];
+        Check(kept.X == x && kept.Y == y && kept.Width == w && kept.Height == h && editor.SelectedRule is null &&
+              editor.AddRuleCommand.CanExecute(null) && !editor.HasUnsavedChanges,
+            "A plain drag should mark a new area, not move the selected one.");
+
+        editor.SelectedRule = editor.Rules[0];
+        editor.RedrawAreaCommand.Execute(null);
+        editor.ApplyRegionSelection(0.1, 0.1, 0.2, 0.2);
+        Check(Math.Abs(hunt.Recognition.DisplayModes[0].Regions["text-1"].X - 0.1) < 1e-9 && editor.HasUnsavedChanges &&
+              editor.SaveProfileCommand.CanExecute(null),
+            "Redraw selected, then a drag, should move the area and offer Save edits.");
+        editor.AddEventCommand.Execute(null);
+        Check(hunt.Recognition.Events.Count == 2, "New recognition should be added in memory.");
+
+        // Switching away and answering No puts the saved version back.
+        var savesBefore = store.Saves;
+        string? askedAbout = null;
+        editor.ConfirmSaveBeforeSwitch = name => { askedAbout = name; return false; };
+        editor.SelectedProfile = other;
+        Check(askedAbout == "Hunt" && store.Saves == savesBefore && hunt.Recognition!.Events.Count == 1 &&
+              Math.Abs(hunt.Recognition.DisplayModes[0].Regions["text-1"].X - x) < 1e-9 &&
+              hunt.Recognition.DisplayModes[0].Regions.ContainsKey("TEXT-1") && editor.Status.Contains("Discarded"),
+            $"Leaving with unsaved edits and choosing No should restore the saved profile ({editor.Status}).");
+
+        // Answering Yes saves them...
+        editor.SelectedProfile = hunt;
+        editor.SelectedEventName = "Renamed";
+        editor.ConfirmSaveBeforeSwitch = _ => true;
+        editor.SelectedProfile = other;
+        Check(store.Saves == savesBefore + 1 && hunt.Recognition!.Events[0].Name == "Renamed" && editor.Status.Contains("Saved"),
+            $"Leaving with unsaved edits and choosing Yes should save them ({editor.Status}).");
+
+        // ...unless they can't be saved (a recognition without areas), then the saved version comes back.
+        editor.SelectedProfile = hunt;
+        editor.AddEventCommand.Execute(null);
+        editor.SelectedProfile = other;
+        Check(store.Saves == savesBefore + 1 && hunt.Recognition!.Events.Count == 1 && editor.Status.Contains("could not be saved"),
+            $"Edits that fail to save should be undone, not left half-applied ({editor.Status}).");
+        editor.ConfirmSaveBeforeSwitch = null;
+
+        // A game without a screenshot: nothing to draw on, and no description of a box that isn't shown.
+        other.Recognition = new RecognitionProfile
+        {
+            DisplayModes = { new RecognitionDisplayMode { Regions = { ["area-1"] = new NormalizedRegion { X = 0.1, Y = 0.1, Width = 0.2, Height = 0.2 } } } },
+            Events = { new RecognitionEventProfile { Id = "e", Name = "Game over", Rules = { new RecognitionRuleProfile { Strategy = ColorRegionRecognitionStrategy.Id, RegionId = "area-1" } } } }
+        };
+        editor.SelectedProfile = hunt;
+        editor.SelectedProfile = other;
+        Check(editor.SelectedRule is not null && !editor.IsFrameCaptured && editor.SelectedAreaSummary.Length == 0 &&
+              !editor.PrepareNewRegionCommand.CanExecute(null) && !editor.RedrawAreaCommand.CanExecute(null),
+            "Without a screenshot, drawing should be unavailable and no area description shown.");
+        viewModel.Profiles.Remove(other);
     }
 
     private static void Layout(FrameworkElement host)
@@ -262,6 +336,21 @@ static class UsabilityTests
                 Check(viewModel.Profiles.Count == 1 && viewModel.Profiles[0].ExecutablePath == exe &&
                       viewModel.Profiles[0].ExecutableName == "FakeGame.exe",
                     "The pasted path should be stored without quotes or spaces.");
+
+                // Settings: change a game's push-ups with the buttons; saved right away, kept in 1-200.
+                var fake = viewModel.Profiles[0];
+                viewModel.MorePushUpsCommand.Execute(fake);
+                viewModel.MorePushUpsCommand.Execute(fake);
+                viewModel.FewerPushUpsCommand.Execute(fake);
+                Check(fake.PushUpTarget == 11, $"More, more, fewer should give 11 push-ups (got {fake.PushUpTarget}).");
+                fake.PushUpTarget = 0;
+                Check(fake.PushUpTarget == 1 && !viewModel.FewerPushUpsCommand.CanExecute(fake),
+                    "Push-ups should not go below 1.");
+                fake.PushUpTarget = 999;
+                Check(fake.PushUpTarget == 200 && !viewModel.MorePushUpsCommand.CanExecute(fake),
+                    "Push-ups should not go above 200.");
+                fake.PushUpTarget = 15;
+                Check(viewModel.LastAction == "Game profiles saved.", "Changing push-ups should save straight away.");
                 viewModel.Profiles.Clear();
                 viewModel.SaveProfiles();
                 Check(viewModel.CloseToTray, "Closing to the tray should be on by default so monitoring keeps running.");
@@ -504,7 +593,8 @@ static class UsabilityTests
     private sealed class ListStore(params GameProfile[] profiles) : IGameProfileStore
     {
         public IReadOnlyList<GameProfile> Load() => profiles;
-        public void Save(IEnumerable<GameProfile> saved) { }
+        public int Saves { get; private set; }
+        public void Save(IEnumerable<GameProfile> saved) => Saves++;
     }
 
     private sealed class NoProcesses : IProcessDiscoveryService

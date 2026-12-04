@@ -10,7 +10,16 @@ public sealed class RecognitionProfile
 
 public sealed class RecognitionCaptureOptions
 {
-    public int MinimumIntervalMilliseconds { get; set; } = 1200;
+    /// <summary>Default time between screenshots while watching (about one capture every 2 s).</summary>
+    public const int DefaultIntervalMilliseconds = 2000;
+
+    /// <summary>
+    /// The default before 0.1.5. A timer bug made it capture only every ~1.9 s, so it is read as
+    /// the new default: same screenshots per second as before, now actually on schedule.
+    /// </summary>
+    public const int LegacyDefaultIntervalMilliseconds = 1200;
+
+    public int MinimumIntervalMilliseconds { get; set; } = DefaultIntervalMilliseconds;
     public bool ForegroundWindowOnly { get; set; } = true;
 }
 
